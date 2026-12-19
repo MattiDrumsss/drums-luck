@@ -471,3 +471,12 @@ Buon divertimento, e che la moneta cada sempre dalla parte giusta. 🪙
   `drums-luck-aggiornamento-cassaforte-suoni-fiches.zip` nel repo
   GitHub (stesse cartelle) e conferma il commit: Vercel ripubblica da
   solo. Saldo, account e progressi restano.
+
+## Fix Ruota bonus (19 dicembre 2026)
+
+- Ruota ridisegnata: numeri premi radiali e sempre leggibili (mai
+  capovolti), moneta centrale col 7 ferma e dritta, pioli regolari
+  sul bordo e arresto con il centro dello spicchio vincente
+  esattamente sotto la freccia, con spicchio evidenziato.
+- Per aggiornare: sostituisci i file di `drums-luck-fix-ruota-bonus.zip`
+  nel repo GitHub (stesse cartelle) e conferma il commit.

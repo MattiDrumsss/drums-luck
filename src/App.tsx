@@ -899,6 +899,30 @@ const RECHARGES = [
   { id: 'ultra', label: 'Ultra', amount: 25000 },
 ];
 const WHEEL_PRIZES = [500, 1000, 250, 2000, 750, 5000, 300, 1500];
+const WHEEL_COLORS = ['#ff2e9a', '#7c3aed', '#22d3ee', '#ff9a1f', '#ffd23f', '#a855f7', '#ef4444', '#38bdf8'];
+const WHEEL_SLICE = 360 / WHEEL_PRIZES.length;
+/** Centro spicchio i: gradi in senso orario dalla verticale (freccia in alto). */
+const wheelSliceCenter = (i: number) => i * WHEEL_SLICE + WHEEL_SLICE / 2;
+/**
+ * Rotazione finale: 6 giri pieni + delta positivo tale che
+ * (centro spicchio vincente + rotazione finale) mod 360 === 0,
+ * cioè centro spicchio esattamente sotto la freccia in alto.
+ */
+const wheelTargetDeg = (current: number, idx: number) => {
+  const targetMod = ((360 - wheelSliceCenter(idx)) % 360 + 360) % 360;
+  const currentMod = ((current % 360) + 360) % 360;
+  const delta = ((targetMod - currentMod) % 360 + 360) % 360;
+  return current + 360 * 6 + delta;
+};
+const wheelPolar = (r: number, degFromTop: number) => {
+  const rad = (degFromTop * Math.PI) / 180;
+  return [200 + r * Math.sin(rad), 200 - r * Math.cos(rad)] as const;
+};
+const wheelWedge = (i: number) => {
+  const [x1, y1] = wheelPolar(172, i * WHEEL_SLICE);
+  const [x2, y2] = wheelPolar(172, (i + 1) * WHEEL_SLICE);
+  return `M200 200 L${x1.toFixed(2)} ${y1.toFixed(2)} A172 172 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z`;
+};
 
 function Soldi(props: GameProps) {
   const { state, apply } = props;
@@ -906,7 +930,8 @@ function Soldi(props: GameProps) {
   const today = todayKey();
   const usedToday = state.rechargeDate === today ? state.rechargesUsed : 0;
   const wheelDone = state.lastDailyWheel === today;
-  const [wheelDeg, setWheelDeg] = useState(0);
+  const [wheelDeg, setWheelDeg] = useState(-WHEEL_SLICE / 2);
+  const [wheelWinIdx, setWheelWinIdx] = useState(-1);
   const [wheelMsg, setWheelMsg] = useState('');
   const [spinningWheel, setSpinningWheel] = useState(false);
   type VaultPhase = 'locked' | 'unlocking' | 'opening' | 'open' | 'closing' | 'locking';
@@ -946,8 +971,8 @@ function Soldi(props: GameProps) {
     setSpinningWheel(true);
     const idx = Math.floor(Math.random() * WHEEL_PRIZES.length);
     const prize = WHEEL_PRIZES[idx];
-    const slice = 360 / WHEEL_PRIZES.length;
-    setWheelDeg((deg) => deg + 360 * 6 + ((360 - idx * slice - slice / 2 - (deg % 360)) % 360));
+    setWheelWinIdx(-1);
+    setWheelDeg((deg) => wheelTargetDeg(deg, idx));
     sfx.wheelSpin(4200);
     await sleep(4200);
     apply((d) => {
@@ -956,6 +981,7 @@ function Soldi(props: GameProps) {
       d.history.unshift({ game: 'Soldi', text: `Ruota bonus +${fmt(prize)}`, delta: prize, at: Date.now() });
       d.history = d.history.slice(0, 40);
     });
+    setWheelWinIdx(idx);
     setWheelMsg(`Hai vinto ${fmt(prize)} coins! Torna domani per un altro giro.`);
     props.celebrate(prize);
     setSpinningWheel(false);
@@ -1138,16 +1164,50 @@ function Soldi(props: GameProps) {
       {tab === 'ruota' && (
         <div className="panel center">
           <div className="bonus-wheel-wrap">
-            <div className="wheel-pointer" aria-hidden />
             <div className="bonus-wheel" style={{ transform: `rotate(${wheelDeg}deg)` }}>
-              {WHEEL_PRIZES.map((p, i) => (
-                <span key={i} className="bonus-seg"
-                  style={{ transform: `rotate(${(360 / WHEEL_PRIZES.length) * i + 22.5}deg) translateY(-88px)` }}>
-                  {fmt(p)}
-                </span>
-              ))}
-              <div className="wheel-center"><LogoCoin size={54} /></div>
+              <svg className="bonus-wheel-svg" viewBox="0 0 400 400" role="img" aria-label="Ruota bonus">
+                <defs>
+                  <radialGradient id="bw-rim" cx="38%" cy="32%" r="80%">
+                    <stop offset="0%" stopColor="#fff3c4" />
+                    <stop offset="55%" stopColor="#ffd23f" />
+                    <stop offset="100%" stopColor="#b45309" />
+                  </radialGradient>
+                  <radialGradient id="bw-shade" cx="50%" cy="42%" r="65%">
+                    <stop offset="62%" stopColor="#ffffff" stopOpacity="0.14" />
+                    <stop offset="88%" stopColor="#000000" stopOpacity="0" />
+                    <stop offset="100%" stopColor="#000000" stopOpacity="0.28" />
+                  </radialGradient>
+                </defs>
+                <circle cx="200" cy="200" r="197" fill="url(#bw-rim)" />
+                <circle cx="200" cy="200" r="188" fill="#1a0f33" />
+                {WHEEL_PRIZES.map((p, i) => (
+                  <path key={p} d={wheelWedge(i)} fill={WHEEL_COLORS[i]}
+                    className={i === wheelWinIdx ? 'bonus-slice bonus-slice-win' : 'bonus-slice'} />
+                ))}
+                <circle cx="200" cy="200" r="172" fill="url(#bw-shade)" pointerEvents="none" />
+                {Array.from({ length: 24 }, (_, k) => {
+                  const [x, y] = wheelPolar(181, k * 15);
+                  return <circle key={k} cx={x} cy={y} r={k % 3 === 0 ? 5 : 3.6}
+                    className="bonus-peg" />;
+                })}
+                {WHEEL_PRIZES.map((p, i) => {
+                  const a = wheelSliceCenter(i);
+                  const [x, y] = wheelPolar(121, a);
+                  // Testo lungo il raggio, mai capovolto: metà sinistra ribaltata
+                  // (legge verso il centro), rotazione sempre tra -90 e +90 gradi.
+                  const rot = a > 180 ? a - 270 : a - 90;
+                  return (
+                    <text key={p} x={x} y={y} textAnchor="middle" dominantBaseline="central"
+                      className="bonus-seg" fontSize={p >= 1000 ? 27 : 31}
+                      transform={`rotate(${rot} ${x.toFixed(2)} ${y.toFixed(2)})`}>
+                      {fmt(p)}
+                    </text>
+                  );
+                })}
+              </svg>
             </div>
+            <div className="wheel-center"><LogoCoin size={54} /></div>
+            <div className={`wheel-pointer${wheelWinIdx >= 0 ? ' wheel-pointer-win' : ''}`} aria-hidden />
           </div>
           <p className="game-msg">{wheelMsg || (wheelDone ? 'Ruota già girata oggi: torna domani!' : 'Un giro gratis al giorno!')}</p>
           <button type="button" className="btn btn-main" disabled={wheelDone || spinningWheel}
