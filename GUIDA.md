@@ -22,29 +22,88 @@ Tempo totale: circa 20–30 minuti la prima volta. Fallo da computer se puoi,
 
 ---
 
-## AGGIORNARE il sito già online (nuova grafica / nuovi file)
+## AGGIORNARE il sito già online — UN SOLO pacchetto (grafica identica a Muse + fix login)
 
-Se hai già il sito online e ricevi lo zip
-**`drums-luck-aggiornamento-grafica.zip`** con **solo i file da sostituire**:
+Se hai già il sito online, usa **solo** lo zip
+**`drums-luck-aggiornamento-completo.zip`**: contiene già **tutto insieme**
+(grafica rifatta identica alla versione Muse **e** correzione login).
+Non servono gli zip precedenti (`drums-luck-aggiornamento-grafica.zip`,
+`drums-luck-fix-login.zip`): questo li sostituisce entrambi, fai **un solo
+giro** su GitHub.
 
-1. **Estrai lo zip** sul computer. Dentro trovi i file già nelle loro
-   cartelle (es. `src/App.tsx`, `src/styles.css`, `src/art.tsx` nuovo).
+File dentro lo zip (già nelle loro cartelle, pronti da sostituire):
+`index.html`, `package.json`, `package-lock.json`, `GUIDA.md`,
+`src/App.tsx`, `src/art.tsx`, `src/common.tsx`, `src/main.tsx`,
+`src/state.ts`, `src/supabase.ts`, `src/styles.css`,
+`src/styles-slot-blackjack.css`, `src/styles-roulette-bingo-sicbo.css`,
+`src/styles-keno-plinko-coin.css`, `src/games-slot-blackjack.tsx`,
+`src/games-roulette-bingo-sicbo.tsx`, `src/games-keno-plinko-coin.tsx`,
+`supabase/schema.sql`.
+
+1. **Estrai lo zip** sul computer.
 2. Apri il tuo repository su **GitHub** → **Add file** → **Upload files**.
-3. **Trascina i file estratti** (con le loro cartelle) nella pagina di
-   caricamento: GitHub li mette nelle **stesse cartelle** del repo e, per
-   quelli che esistono già, ti chiede conferma: conferma la
-   **sostituzione** (i file vecchi vengono rimpiazzati, gli altri restano).
+3. **Trascina tutti i file estratti** (con le loro cartelle `src` e
+   `supabase`) nella pagina di caricamento: GitHub li mette nelle **stesse
+   cartelle** del repo e per quelli che esistono già conferma la
+   **sostituzione**. I file nuovi (i tre `src/styles-*.css` dei giochi)
+   vengono aggiunti.
    - Se trascinando le cartelle non funziona: apri la cartella `src` del
-     repo su GitHub e trascina lì dentro i file `src/...` uno a uno,
-     confermando ogni sostituzione.
+     repo su GitHub e trascina lì dentro i file `src/...`, poi fai lo
+     stesso con `index.html`, `package.json`, `package-lock.json` e
+     `GUIDA.md` nella cartella principale, e `schema.sql` nella cartella
+     `supabase`.
 4. In fondo alla pagina clicca **Commit changes**.
-5. **Vercel ripubblica da solo** in circa un minuto: non devi toccare
-   niente. Poi ricarica il sito sul telefono (se vedi ancora la vecchia
-   grafica, chiudi e riapri la scheda, o ricarica due volte).
+5. **Vercel ripubblica da solo** in circa un minuto. Poi ricarica il sito
+   sul telefono (se vedi ancora la vecchia grafica, chiudi e riapri la
+   scheda, o ricarica due volte).
 
-La nuova versione ha la **pagina iniziale di login**: ACCEDI, REGISTRATI o
-GIOCA COME OSPITE subito all'apertura. Saldo e progressi ospite salvati sul
-telefono restano; se eri già registrato, accedi con la stessa email.
+La nuova versione apre con la **pagina iniziale di benvenuto/login**:
+ACCEDI, REGISTRATI o GIOCA COME OSPITE subito all'apertura, poi
+**ENTRA NEL CASINÒ**. Saldo e progressi ospite salvati sul telefono
+restano; se eri già registrato, accedi con la stessa email.
+
+### Consigliato: riesegui `supabase/schema.sql` (sicuro, non cancella nulla)
+
+Lo script è fatto per essere rieseguito: crea/aggiorna tabella, permessi e
+classifica senza toccare account e salvataggi esistenti.
+
+1. Vai su **supabase.com** → il tuo progetto → **SQL Editor** → **New query**.
+2. Apri il file `supabase/schema.sql` dello zip, copia **tutto** il
+   contenuto e incollalo nella query.
+3. Clicca **Run**. Deve dire successo (se vedi avvisi tipo "already
+   exists" va bene lo stesso).
+
+### Checklist login (se registrazione/accesso danno errore)
+
+Ora gli errori sono **veri e scritti in italiano**, con un piccolo
+"dettaglio tecnico" sotto: leggilo, dice esattamente cosa manca.
+In alto nella card login c'è anche la riga **Online:** — deve dire
+**collegato**. Controlla in ordine:
+
+1. **Online: non configurato** → su **Vercel** → progetto → **Settings** →
+   **Environment Variables** devono esserci entrambe, su **Production**,
+   tipo **Config** (non Sensitive):
+   - `VITE_SUPABASE_URL` = il Project URL di Supabase
+     (Supabase → **Settings** → **API** → Project URL)
+   - `VITE_SUPABASE_ANON_KEY` = la chiave **publishable**
+     (`sb_publishable_...`, Supabase → **Settings** → **API Keys**).
+     **Mai** la chiave secret/service_role nel sito o su GitHub.
+   Dopo averle toccate: Vercel → **Deployments** → **⋯** sull'ultimo →
+   **Redeploy**.
+2. **Online: configurazione da correggere** → una delle due variabili è
+   sbagliata (es. chiave secret al posto della publishable, o URL non di
+   Supabase): correggila come sopra e fai **Redeploy**.
+3. **Errore che parla di tabella/permessi** → riesegui `supabase/schema.sql`
+   come spiegato sopra.
+4. **"Conferma la tua email"** → su Supabase → **Authentication** →
+   **Sign In / Providers** → **Email**: spegni **Confirm email**, poi
+   riprova ad accedere.
+5. **Password dimenticata / account già esistente** → usa la scheda
+   **ACCEDI** con la stessa email e password della registrazione.
+
+Se l'account si crea ma il salvataggio online fallisce, entri comunque e
+giochi con il salvataggio sul telefono: in **Profilo** trovi lo stato
+Online e il pulsante **RIPROVA SALVATAGGIO ONLINE**.
 
 ---
 
@@ -206,10 +265,13 @@ pubblica mostra solo nome giocatore e totale coins, nient'altro.
 3. Aggiungi la prima variabile:
    - **Key**: `VITE_SUPABASE_URL`
    - **Value**: il Project URL copiato prima
+   - **Environment**: lascia spuntato **Production** (se è spuntato solo
+     Preview/Development, il sito vero non la vede!)
    - Clicca **Save**
 4. Aggiungi la seconda:
    - **Key**: `VITE_SUPABASE_ANON_KEY`
-   - **Value**: la publishable key (`sb_publishable_…`)
+   - **Value**: la publishable key (`sb_publishable_…`) — **mai** la secret
+   - **Environment**: **Production** spuntato
    - Clicca **Save**
 
    ⚠️ Se Vercel si lamenta del prefisso `VITE_` ("remove the public
@@ -280,6 +342,55 @@ il proprio account gratis.
   i tuoi amici giocate ogni tanto, non va in pausa.
 - **Nessun costo** finché resti nei piani Free. Non inserire mai la carta:
   non serve per nessuna di queste cose.
+
+---
+
+## Problemi di login/registrazione — checklist in ordine
+
+Se toccando **CREA ACCOUNT E GIOCA** o **ACCEDI E GIOCA** esce un errore,
+la pagina ora scrive la **causa precisa** e sotto un **dettaglio tecnico**:
+fai uno screenshot di quel messaggio, è la cosa più utile per capire.
+Intanto controlla in quest'ordine (le cause più frequenti sono le prime):
+
+1. **"Confirm email" ancora attivo** (causa n.1): Supabase → menu sinistro
+   **Authentication** → **Sign In / Providers** → **Email** → disattiva
+   **Confirm email** → **Save**. Poi registrati di nuovo. Se invece vuoi
+   tenerlo attivo, apri il link di conferma arrivato via email (anche Spam)
+   e poi usa **ACCEDI**.
+2. **Variabili Vercel non in Production o Redeploy mancante**: Vercel →
+   progetto → **Settings → Environment Variables**: `VITE_SUPABASE_URL` e
+   `VITE_SUPABASE_ANON_KEY` devono esistere con **Production** spuntato e
+   tipo **Config** (non Secret). Dopo ogni modifica: **Deployments** →
+   tre puntini sul deploy più recente → **Redeploy** → conferma, aspetta
+   circa un minuto e ricarica il sito.
+3. **Chiave sbagliata**: il valore di `VITE_SUPABASE_ANON_KEY` deve iniziare
+   con `sb_publishable_…` (Supabase → **Project Settings → API Keys** →
+   scheda **Publishable and secret API keys**, oppure bottone **Connect**).
+   Se inizia con `sb_secret_…` è la chiave secret: sostituiscila subito,
+   nel browser viene bloccata. URL e chiave devono essere **dello stesso
+   progetto** Supabase.
+4. **URL sbagliato**: `VITE_SUPABASE_URL` deve essere solo il Project URL,
+   tipo `https://abcdefgh.supabase.co`, senza `/rest/v1` o altro dopo.
+5. **Site URL / Redirect URL**: Supabase → **Authentication → URL
+   Configuration**: **Site URL** = il tuo link Vercel
+   (es. `https://drums-luck.vercel.app`) e lo stesso link in
+   **Redirect URLs** (bottone **Add URL**) → **Save**.
+6. **Tabella salvataggi**: Supabase → **SQL Editor → New query** → incolla
+   tutto `supabase/schema.sql` → **Run**. Rieseguirlo è sicuro: non cancella
+   account né progressi. Serve se in **Profilo** leggi "Salvataggio online
+   non attivo": lì trovi scritto cosa manca e il pulsante
+   **RIPROVA SALVATAGGIO ONLINE**.
+7. **Account già registrato**: usa **ACCEDI** con la stessa email/password
+   (la pagina ti sposta da sola sul tab giusto).
+8. **Progetto in pausa**: se Supabase mostra **Restore project**, cliccalo,
+   aspetta qualche minuto e riprova.
+
+Nella pagina di login, in alto nella card, leggi lo stato:
+**Online: collegato** (variabili presenti), **non configurato** (mancano le
+variabili su Vercel) o **configurazione da correggere** (con la spiegazione
+sotto). Anche se il salvataggio online non è attivo, con l'account entri
+comunque nel gioco e i progressi restano sul dispositivo finché non si
+sistema.
 
 ---
 

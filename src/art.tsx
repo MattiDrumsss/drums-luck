@@ -105,7 +105,7 @@ function Defs({ p }: { p: string }) {
   );
 }
 
-const FONT = "'Arial Rounded MT Bold', Arial, Helvetica, sans-serif";
+const FONT = "'Bungee', 'Arial Rounded MT Bold', Arial, sans-serif";
 
 /** Piccola stella a 4 punte (scintilla). */
 function Spark({ x, y, s, fill }: { x: number; y: number; s: number; fill: string }) {
@@ -600,7 +600,7 @@ export function Icon({
       width={size}
       height={size}
       viewBox="0 0 48 48"
-      className={className}
+      className={`icon-svg icon-${name} ${className ?? ''}`}
       aria-hidden="true"
       focusable="false"
     >
@@ -623,7 +623,7 @@ export function GameArt({ game }: { game: GameArtKind }) {
 
   const backdrop = (
     <g>
-      <rect x="1" y="1" width="118" height="82" rx="14" fill={`url(#${p}-dark)`} />
+      <rect x="1" y="1" width="118" height="82" rx="14" fill="#000" opacity="0.18" />
       <circle cx="60" cy="40" r="42" fill={`url(#${p}-glow)`} />
       <circle cx="16" cy="14" r="1.6" fill="#ffe066" opacity="0.9" />
       <circle cx="104" cy="18" r="1.4" fill="#38e1ff" opacity="0.9" />
@@ -1228,7 +1228,7 @@ export function Bulbs({ count = 14 }: { count?: number }) {
   );
 }
 
-const FLOAT_LEFT = [4, 13, 22, 31, 40, 49, 58, 67, 76, 85, 92, 8, 36, 63, 88];
+const FLOAT_LEFT = [3, 12, 21, 30, 39, 48, 57, 66, 74, 82, 84, 7, 35, 62, 80];
 const FLOAT_DELAY = [0, -2.4, -5.1, -1.2, -6.8, -3.6, -8.2, -0.7, -4.5, -7.3, -2.9, -5.9, -1.8, -6.1, -3.1];
 const FLOAT_DURATION = [9, 11.5, 8.2, 12.4, 10.1, 8.8, 13, 9.6, 11, 8.5, 12, 10.6, 9.2, 11.8, 8.9];
 const FLOAT_SIZE = [26, 18, 34, 20, 28, 16, 32, 22, 27, 19, 30, 17, 24, 21, 29];
@@ -1291,10 +1291,10 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
       <Defs p={p} />
       <style>{`
         .vault-svg-door{transform-box:fill-box;transform-origin:left center;transition:transform 1.15s cubic-bezier(.22,1,.36,1)}
-        .vault-svg-open .vault-svg-door{transform:perspective(620px) rotateY(-74deg)}
+        .vault-svg-open .vault-svg-door{transform:perspective(620px) rotateY(-112deg)}
         .vault-svg-wheel{transform-box:fill-box;transform-origin:center;transition:transform 1.15s cubic-bezier(.22,1,.36,1)}
-        .vault-svg-open .vault-svg-wheel{transform:rotate(240deg)}
-        .vault-svg-busy .vault-svg-wheel{transform:rotate(540deg)}
+        .vault-svg-open .vault-svg-wheel{transform:rotate(720deg)}
+        .vault-svg-busy:not(.vault-svg-open) .vault-svg-wheel{transform:rotate(-360deg)}
         .vault-svg-bolts{transform-box:fill-box;transform-origin:center}
         .vault-bolt{transition:transform .8s cubic-bezier(.22,1,.36,1)}
         .vault-svg-open .vault-bolt{transform:translateY(8px)}
@@ -1306,8 +1306,9 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
       `}</style>
 
       {/* telaio esterno fisso */}
-      <circle cx="60" cy="60" r="57" fill={`url(#${p}-steel)`} stroke="#0b1220" strokeWidth="2.4" />
-      <circle cx="60" cy="60" r="52.5" fill="#141d2e" stroke="#8d9bb3" strokeOpacity="0.55" strokeWidth="1.4" />
+      <circle cx="60" cy="60" r="54" fill="none" stroke={`url(#${p}-steel)`} strokeWidth="7" />
+      <circle cx="60" cy="60" r="57.5" fill="none" stroke="#0b1220" strokeWidth="2" />
+      <circle cx="60" cy="60" r="50.5" fill="none" stroke="#ffd23f" strokeOpacity="0.8" strokeWidth="1.6" />
       {rivetAngles.map((a) => (
         <g key={a}>
           <circle
@@ -1407,6 +1408,29 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
           ))}
         </g>
       </g>
+    </svg>
+  );
+}
+
+/* ============================================================
+   LOGO INTERNO: moneta oro col 7 (mai il logo dedicato)
+   ============================================================ */
+
+export function LogoCoin({ size = 64, className }: { size?: number; className?: string }) {
+  const p = useUid();
+  return (
+    <svg width={size} height={size} viewBox="0 0 100 100" className={`logo-coin ${className ?? ''}`}
+      role="img" aria-label="DRUMS LUCK" focusable="false">
+      <Defs p={p} />
+      <circle cx="50" cy="50" r="47" fill={`url(#${p}-coin)`} stroke="#a85f00" strokeWidth="3" />
+      <circle cx="50" cy="50" r="40" fill="none" stroke="#a85f00" strokeWidth="2.4" strokeDasharray="4 3.2" />
+      <circle cx="50" cy="50" r="35" fill="none" stroke="#fff3c4" strokeWidth="1.6" opacity="0.9" />
+      <text x="50" y="69" textAnchor="middle" fontFamily={FONT} fontSize="52" fill="#d90429"
+        stroke="#7f0d24" strokeWidth="1.2">7</text>
+      <Spark x={24} y={26} s={6} fill="#ff2e9a" />
+      <Spark x={78} y={30} s={5} fill="#22d3ee" />
+      <Spark x={74} y={74} s={4.4} fill="#ff2e9a" />
+      <ellipse cx="34" cy="20" rx="15" ry="7" fill="#fff" opacity="0.45" transform="rotate(-24 34 20)" />
     </svg>
   );
 }

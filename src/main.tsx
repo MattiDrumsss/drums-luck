@@ -2,6 +2,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import './styles.css';
+import './styles-slot-blackjack.css';
+import './styles-roulette-bingo-sicbo.css';
+import './styles-keno-plinko-coin.css';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -18,6 +18,12 @@ create table if not exists public.player_state (
 -- Attiva la Row Level Security: senza policy nessuno legge niente.
 alter table public.player_state enable row level security;
 
+-- Permessi di tabella per gli utenti loggati: senza questi grant,
+-- anche con le policy giuste, insert/select/update danno
+-- "permission denied" (42501). Le policy sotto limitano poi
+-- ogni giocatore alla propria riga. Rieseguire è sicuro.
+grant select, insert, update on public.player_state to authenticated;
+
 -- Ogni giocatore può LEGGERE solo la propria riga.
 drop policy if exists "player_state_select_own" on public.player_state;
 create policy "player_state_select_own"

@@ -82,15 +82,17 @@ export function ChipRow({
 }) {
   return (
     <div className="chip-row" role="group" aria-label="Puntata">
+      <span className="chip-row-label">PUNTATA</span>
       {chips.map((c) => (
         <button
           key={c}
           type="button"
           disabled={disabled}
+          aria-pressed={value === c}
           className={`chip chip-${c} ${value === c ? 'chip-on' : ''}`}
           onClick={() => onChange(c)}
         >
-          {c}
+          <span>{c}</span>
         </button>
       ))}
     </div>
@@ -109,13 +111,13 @@ export function BetBar({
 }) {
   return (
     <div className="bet-bar">
-      <button type="button" className="mini-btn" disabled={disabled}
+      <button type="button" className="mini-btn" disabled={disabled} aria-label="Diminuisci puntata"
         onClick={() => setBet(Math.max(min, bet - 10))}>−</button>
       <div className="bet-amount">
         <span>PUNTATA</span>
         <strong>{fmt(bet)}</strong>
       </div>
-      <button type="button" className="mini-btn" disabled={disabled}
+      <button type="button" className="mini-btn" disabled={disabled} aria-label="Aumenta puntata"
         onClick={() => setBet(Math.min(max, bet + 10))}>+</button>
       <button type="button" className="mini-btn mini-wide" disabled={disabled}
         onClick={() => setBet(max)}>MAX</button>
@@ -124,10 +126,10 @@ export function BetBar({
   );
 }
 
-export function GameHeader({ title, sub }: { title: string; sub: string }) {
+export function GameHeader({ title, sub, color }: { title: string; sub: string; color?: string }) {
   return (
     <div className="game-head">
-      <h2>{title}</h2>
+      <h2>{title}{color ? <span className="game-head-star" style={{ color }}> ★</span> : null}</h2>
       <p>{sub}</p>
     </div>
   );

@@ -38,6 +38,7 @@ export interface PlayerState {
   history: HistoryEntry[];
   sound: boolean;
   vibration: boolean;
+  theme: string;
 }
 
 const emptyStats = (): GameStats => ({ played: 0, won: 0, wagered: 0, payout: 0, bestWin: 0 });
@@ -67,6 +68,7 @@ export const freshState = (): PlayerState => ({
   history: [],
   sound: true,
   vibration: true,
+  theme: 'neon',
 });
 
 /** Unisce uno stato salvato (vecchio o parziale) con i valori di default. */

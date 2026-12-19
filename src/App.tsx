@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { supabase, supabaseConfigured } from './supabase';
+import {
+  supabase, supabaseConfigured, supabaseConfigProblem, supabaseMisconfigured,
+} from './supabase';
 import {
   MISSIONS, freshState, fmt, normalizeState, todayKey, vipFor,
   type GameKey, type PlayerState,
@@ -11,24 +14,26 @@ import { BlackjackGame, SlotGame } from './games-slot-blackjack';
 import { BingoGame, RouletteGame, SicBoGame } from './games-roulette-bingo-sicbo';
 import { CoinGame, KenoGame, PlinkoGame } from './games-keno-plinko-coin';
 import {
-  Bulbs, CoinFace, FloatingCoins, GameArt, Icon, SlotSymbol, VaultArt,
+  Bulbs, CoinFace, GameArt, Icon, LogoCoin, SlotSymbol, VaultArt,
 } from './art';
 
 type View = 'home' | GameKey | 'soldi' | 'missioni' | 'profilo' | 'statistiche' | 'premi';
-type Phase = 'loading' | 'auth' | 'app';
+type Phase = 'loading' | 'auth' | 'welcome' | 'app';
 
 const LOCAL_KEY = 'drums-luck-state-v1';
 const NAME_KEY = 'drums-luck-username';
 
-const GAMES: Array<{ key: GameKey; title: string; desc: string; badge: string }> = [
-  { key: 'slot', title: 'SLOT MACHINE', desc: '5 rulli · Wild · giri gratis ×2', badge: 'JACKPOT' },
-  { key: 'blackjack', title: 'BLACKJACK', desc: 'Contro il bot · 1v1', badge: 'PAGA 3:2' },
-  { key: 'roulette', title: 'ROULETTE', desc: 'Europea · 37 caselle', badge: 'SECCO 35:1' },
-  { key: 'bingo', title: 'BINGO', desc: '5×5 · 32 palline', badge: 'BINGO ×200' },
-  { key: 'sicbo', title: 'SIC BO', desc: 'Tre dadi · campana', badge: 'TRIPLO ×181' },
-  { key: 'keno', title: 'KENO', desc: 'Numeri 1–80', badge: 'FINO A ×25.000' },
-  { key: 'plinko', title: 'PLINKO', desc: 'Tra i pioli', badge: 'FINO A ×1.000' },
-  { key: 'coin', title: 'TESTA O CROCE', desc: 'Incassa o raddoppia la serie', badge: 'VINCI ×2' },
+const GAMES: Array<{
+  key: GameKey; title: string; accent: string; desc: string; badge: string; color: string;
+}> = [
+  { key: 'slot', title: 'SLOT ', accent: 'MACHINE', desc: '5 rulli · Wild · giri gratis ×2', badge: 'JACKPOT', color: '#ffd23f' },
+  { key: 'blackjack', title: 'BLACK', accent: 'JACK', desc: 'Bot · 1v1 stesso telefono', badge: 'PAGA 3:2', color: '#34d399' },
+  { key: 'roulette', title: 'ROU', accent: 'LETTE', desc: 'Europea · 37 caselle', badge: 'SECCO ×35', color: '#f59e0b' },
+  { key: 'bingo', title: 'BIN', accent: 'GO', desc: 'Cartella 5×5 · 32 palline', badge: 'BINGO ×200', color: '#22d3ee' },
+  { key: 'sicbo', title: 'SIC ', accent: 'BO', desc: 'Tre dadi · campana', badge: 'TRIPLO ×180', color: '#ff2e9a' },
+  { key: 'keno', title: 'KE', accent: 'NO', desc: 'Numeri fortunati 1–80', badge: '×25.000', color: '#34d399' },
+  { key: 'plinko', title: 'PLIN', accent: 'KO', desc: 'Pallina tra i pioli', badge: '×1.000', color: '#e879f9' },
+  { key: 'coin', title: 'TESTA ', accent: 'O CROCE', desc: 'Incassa o raddoppia la serie', badge: 'VINCI ×2', color: '#ffd23f' },
 ];
 
 const GAME_LABELS: Record<GameKey, string> = {
@@ -45,27 +50,78 @@ function loadLocal(): PlayerState {
   }
 }
 
-/** Traduce gli errori Supabase Auth in messaggi chiari in italiano. */
-function authErrorIt(message: string): string {
+/** Errore mostrato all'utente: causa precisa in italiano + codice tecnico piccolo. */
+type UiError = { msg: string; tech?: string; alreadyRegistered?: boolean };
+
+type SupaErrorLike = { message?: string; code?: string; status?: number } | null | undefined;
+
+/**
+ * Traduce gli errori Supabase Auth: mai un generico "qualcosa è andato storto"
+ * senza causa. Il codice tecnico sotto serve per lo screenshot di diagnostica.
+ */
+function authErrorIt(err: SupaErrorLike): UiError {
+  const message = err?.message ?? '';
+  const code = (err?.code ?? '').toLowerCase();
   const m = message.toLowerCase();
-  if (m.includes('invalid login credentials') || m.includes('invalid credentials'))
-    return 'Email o password errati. Controllali e riprova.';
-  if (m.includes('already registered') || m.includes('already been registered') || m.includes('user already exists'))
-    return 'Questo account è già registrato: passa ad ACCEDI.';
-  if (m.includes('password should be') || m.includes('weak password') || m.includes('password is too short'))
-    return 'Password troppo corta o debole: usa almeno 6 caratteri.';
-  if (m.includes('invalid email') || m.includes('unable to validate email') || m.includes('email address is invalid'))
-    return 'Email non valida: controlla di averla scritta bene.';
-  if (m.includes('email not confirmed') || m.includes('not confirmed'))
-    return 'Devi prima confermare la tua email: apri il link che ti abbiamo inviato, poi accedi.';
-  if (m.includes('rate limit') || m.includes('too many'))
-    return 'Troppi tentativi: aspetta qualche minuto e riprova.';
-  if (m.includes('signup') && m.includes('disabled'))
-    return 'Le registrazioni non sono attive in questo momento. Puoi giocare come ospite.';
-  if (m.includes('network') || m.includes('fetch'))
-    return 'Connessione non riuscita: controlla internet e riprova.';
-  return 'Qualcosa è andato storto. Riprova tra poco oppure gioca come ospite.';
+  const tech = [code || null, err?.status ? `HTTP ${err.status}` : null, message || null]
+    .filter(Boolean).join(' · ') || undefined;
+  const has = (...keys: string[]) => keys.some((k) => code === k || m.includes(k));
+
+  if (has('user_already_exists', 'already registered', 'already been registered', 'email_exists'))
+    return { msg: 'Questo account è già registrato: ti ho spostato su ACCEDI, entra con la stessa password.', tech, alreadyRegistered: true };
+  if (has('invalid_credentials', 'invalid login credentials', 'invalid credentials'))
+    return { msg: 'Email o password errati. Se non ti sei mai registrato, passa a REGISTRATI.', tech };
+  if (has('email_not_confirmed', 'email not confirmed', 'not confirmed'))
+    return { msg: 'Devi prima confermare la tua email: apri il link che Supabase ti ha inviato (controlla anche Spam), poi accedi qui. In alternativa disattiva "Confirm email" in Supabase → Authentication → Providers → Email.', tech };
+  if (has('weak_password', 'password should be', 'password is too short', 'password_too_short'))
+    return { msg: 'Password troppo corta o debole: usa almeno 8 caratteri, meglio con numeri e lettere.', tech };
+  if (has('email_address_invalid', 'invalid email', 'unable to validate email', 'email address is invalid', 'validation_failed'))
+    return { msg: 'Email non valida: controlla di averla scritta bene, senza spazi.', tech };
+  if (has('over_email_send_rate_limit', 'email rate limit'))
+    return { msg: 'Supabase ha bloccato temporaneamente l’invio di email di conferma (limite del piano gratuito). Aspetta un po’ e riprova, oppure disattiva "Confirm email" in Supabase → Authentication → Providers → Email.', tech };
+  if (has('over_request_rate_limit', 'rate limit', 'too many'))
+    return { msg: 'Troppi tentativi di fila: aspetta qualche minuto e riprova.', tech };
+  if (has('signup_disabled', 'signups not allowed', 'signup is disabled', 'email_provider_disabled', 'provider is not enabled'))
+    return { msg: 'Le registrazioni via email sono disattivate su Supabase: attiva Email in Authentication → Providers → Email. Intanto puoi giocare come ospite.', tech };
+  if (has('forbidden use of secret', 'secret api key'))
+    return { msg: 'Su Vercel è stata messa la chiave SECRET di Supabase, che nel browser viene bloccata. Sostituiscila con la publishable key (sb_publishable_…) in VITE_SUPABASE_ANON_KEY e fai Redeploy.', tech };
+  if (has('invalid api key', 'no api key', 'legacy api keys are disabled', 'invalid jwt', 'jwt'))
+    return { msg: 'La chiave Supabase su Vercel non è valida per questo progetto: ricopia la publishable key (sb_publishable_…) da Supabase → Project Settings → API Keys nella variabile VITE_SUPABASE_ANON_KEY, controlla che URL e chiave siano dello stesso progetto, poi Redeploy.', tech };
+  if (has('invalid path specified'))
+    return { msg: 'L’indirizzo Supabase su Vercel è sbagliato: VITE_SUPABASE_URL deve essere solo il Project URL, tipo https://abcdefgh.supabase.co, senza percorsi dopo. Correggi e fai Redeploy.', tech };
+  if (has('error sending confirmation email', 'error sending', 'smtp'))
+    return { msg: 'Supabase non è riuscito a inviare l’email di conferma. Disattiva "Confirm email" in Supabase → Authentication → Providers → Email e riprova a registrarti.', tech };
+  if (has('database error'))
+    return { msg: 'Supabase ha dato un errore di database creando l’account. Controlla che il progetto non sia in pausa (dashboard Supabase → Restore project se richiesto) e riprova.', tech };
+  if (has('failed to fetch', 'network', 'fetch', 'load failed'))
+    return { msg: 'Impossibile raggiungere Supabase: controlla la connessione internet. Se internet va, verifica su Vercel che VITE_SUPABASE_URL sia il Project URL giusto e fai Redeploy.', tech };
+  return {
+    msg: 'Registrazione/accesso non riuscito. La causa tecnica è scritta qui sotto: mandami uno screenshot di questo messaggio e te la risolvo. Intanto puoi giocare come ospite.',
+    tech,
+  };
 }
+
+/** Traduce gli errori sulla tabella player_state (salvataggio online). */
+function cloudErrorIt(err: SupaErrorLike): string {
+  const m = (err?.message ?? '').toLowerCase();
+  const code = (err?.code ?? '').toLowerCase();
+  if (code === '42p01' || code === 'pgrst205' || m.includes('player_state') && (m.includes('does not exist') || m.includes('could not find')))
+    return 'la tabella player_state non esiste: esegui supabase/schema.sql in Supabase → SQL Editor → Run';
+  if (code === '42501' || m.includes('row-level security') || m.includes('permission denied'))
+    return 'permessi della tabella player_state mancanti: riesegui supabase/schema.sql in Supabase → SQL Editor → Run (è sicuro, non cancella i dati)';
+  if (code === 'pgrst204' || m.includes('column'))
+    return 'la tabella player_state ha colonne diverse dal previsto: riesegui supabase/schema.sql in Supabase → SQL Editor → Run';
+  if (m.includes('invalid api key') || m.includes('jwt'))
+    return 'chiave Supabase non valida su Vercel: ricopia la publishable key e fai Redeploy';
+  if (m.includes('failed to fetch') || m.includes('network') || m.includes('fetch'))
+    return 'Supabase non raggiungibile: controlla la connessione';
+  return `errore Supabase${err?.code ? ` (${err.code})` : ''}: ${err?.message ?? 'sconosciuto'}`;
+}
+
+type CloudStatus =
+  | { kind: 'off' }
+  | { kind: 'ok' }
+  | { kind: 'local'; reason: string };
 
 export default function App() {
   const [phase, setPhase] = useState<Phase>(supabase ? 'loading' : 'auth');
@@ -74,6 +130,8 @@ export default function App() {
   const [username, setUsername] = useState(() => localStorage.getItem(NAME_KEY) || 'Giocatore');
   const [user, setUser] = useState<User | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<CloudStatus>({ kind: 'off' });
+  const [syncNonce, setSyncNonce] = useState(0);
   const [toastMsg, setToastMsg] = useState('');
   const [celebration, setCelebration] = useState(0);
   const stateRef = useRef(state);
@@ -97,7 +155,7 @@ export default function App() {
   const celebrate = useCallback((amount: number) => {
     if (amount <= 0) return;
     setCelebration(amount);
-    window.setTimeout(() => setCelebration(0), amount >= 5000 ? 3800 : 2400);
+    window.setTimeout(() => setCelebration(0), amount >= 20000 ? 6200 : amount >= 8000 ? 5000 : amount >= 3000 ? 4200 : amount >= 1000 ? 3200 : 2400);
   }, []);
 
   const playTone = useCallback((freq: number, dur = 0.12, type: OscillatorType = 'sine', delay = 0) => {
@@ -137,18 +195,23 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return;
     let cancelled = false;
+    const slow = window.setTimeout(() => {
+      // Rete lenta o Supabase irraggiungibile: non restare sullo splash.
+      setPhase((ph) => (ph === 'loading' ? 'auth' : ph));
+    }, 6000);
     supabase.auth.getSession()
       .then(({ data }) => {
         if (cancelled) return;
         const sessionUser = data.session?.user ?? null;
         setUser(sessionUser);
-        setPhase(sessionUser ? 'app' : 'auth');
+        setPhase(sessionUser ? 'welcome' : 'auth');
       })
-      .catch(() => { if (!cancelled) setPhase('auth'); });
+      .catch(() => { if (!cancelled) setPhase('auth'); })
+      .finally(() => window.clearTimeout(slow));
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
       if (event === 'SIGNED_IN' && session) {
-        setPhase('app');
+        setPhase((ph) => (ph === 'app' ? ph : 'welcome'));
       } else if (event === 'SIGNED_OUT') {
         setCloudReady(false);
         setView('home');
@@ -170,7 +233,10 @@ export default function App() {
         .maybeSingle();
       if (cancelled) return;
       if (error) {
-        toast('Salvataggio online non raggiungibile: giochi in locale per ora.');
+        // L'account esiste e si gioca comunque: salvataggio locale + avviso preciso.
+        setCloudReady(false);
+        setCloudStatus({ kind: 'local', reason: cloudErrorIt(error) });
+        toast('Sei dentro! Salvataggio online non attivo: progressi salvati su questo dispositivo.');
         return;
       }
       if (data) {
@@ -183,20 +249,26 @@ export default function App() {
           || (username && username !== 'Giocatore' ? username : '')
           || user.email?.split('@')[0]
           || 'Giocatore';
-        await supabase.from('player_state').insert({
+        const { error: insertError } = await supabase.from('player_state').insert({
           user_id: user.id,
           username: name,
           state: stateRef.current,
           total_coins: stateRef.current.balance + stateRef.current.vault + stateRef.current.coinPot,
         });
         setUsername(name);
+        if (insertError) {
+          setCloudReady(false);
+          setCloudStatus({ kind: 'local', reason: cloudErrorIt(insertError) });
+          toast('Sei dentro! Salvataggio online non attivo: progressi salvati su questo dispositivo.');
+          return;
+        }
         toast('Account creato: i tuoi progressi ora si salvano online.');
       }
-      if (!cancelled) setCloudReady(true);
+      if (!cancelled) { setCloudReady(true); setCloudStatus({ kind: 'ok' }); }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [user?.id, syncNonce]);
 
   // Salvataggio cloud con debounce a ogni cambiamento.
   useEffect(() => {
@@ -210,6 +282,11 @@ export default function App() {
         state,
         total_coins: state.balance + state.vault + state.coinPot,
         updated_at: new Date().toISOString(),
+      }).then(({ error }) => {
+        if (error) {
+          setCloudReady(false);
+          setCloudStatus({ kind: 'local', reason: cloudErrorIt(error) });
+        }
       });
     }, 900);
   }, [state, username, user, cloudReady]);
@@ -227,7 +304,7 @@ export default function App() {
   const enterApp = useCallback((name?: string) => {
     if (name && name.trim()) setUsername(name.trim().slice(0, 20));
     setView('home');
-    setPhase('app');
+    setPhase('welcome');
     playTone(660, 0.15, 'triangle');
     playTone(990, 0.25, 'triangle', 0.12);
     buzz(40);
@@ -237,22 +314,42 @@ export default function App() {
     try { await supabase?.auth.signOut(); } catch { /* sessione già chiusa */ }
     setUser(null);
     setCloudReady(false);
+    setCloudStatus({ kind: 'off' });
     setView('home');
     setPhase('auth');
   }, []);
 
   if (phase === 'loading') {
     return (
-      <div className="app auth-screen">
-        <FloatingCoins count={14} />
+      <div className="app auth-screen" data-theme={state.theme}>
+        <WelcomeDecor />
         <div className="welcome-inner">
-          <Bulbs count={18} />
-          <p className="welcome-kicker">BENVENUTO IN</p>
-          <h1 className="logo-neon">DRUMS LUCK</h1>
+          <Bulbs count={16} />
+          <p className="welcome-kicker"><i />BENVENUTO IN<i /></p>
+          <div className="logo-hero">
+            <LogoCoin size={96} className="logo-hero-coin" />
+            <h1 className="logo-text logo-hero-title">DRUMS LUCK</h1>
+            <p className="logo-sub">CASINÒ · COINS VIRTUALI</p>
+          </div>
+          <Bulbs count={16} />
           <p className="muted small">Caricamento del casinò…</p>
         </div>
         {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       </div>
+    );
+  }
+
+  if (phase === 'welcome') {
+    return (
+      <>
+        <Welcome
+          state={state}
+          vipName={vip.name}
+          vipLevel={vip.level}
+          onEnter={() => { setView('home'); setPhase('app'); playTone(880, 0.2, 'triangle'); buzz(30); }}
+        />
+        {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      </>
     );
   }
 
@@ -270,23 +367,15 @@ export default function App() {
     );
   }
 
-  return (
-    <div className="app">
-      <header className="topbar">
-        <button type="button" className="brand" onClick={() => setView('home')}>DRUMS LUCK</button>
-        <div className="topbar-right">
-          <span className="vip-pill">
-            <Icon name="crown" size={14} /> VIP {vip.name} · liv. {vip.level}
-          </span>
-          <button type="button" className="balance-pill" onClick={() => setView('soldi')}>
-            <Icon name="coin" size={16} /> {fmt(state.balance)}
-          </button>
-        </div>
-      </header>
+  const missionsReady = MISSIONS.some(
+    (m) => !state.claimedMissions.includes(m.id) && m.progress(state) >= m.target,
+  );
 
+  return (
+    <div className="app" data-theme={state.theme}>
       <main className="screen">
         {view === 'home' && (
-          <Home state={state} username={username} user={user} xpPct={xpPct} go={setView} />
+          <Home {...gameProps} username={username} user={user} xpPct={xpPct} go={setView} />
         )}
         {view === 'slot' && <SlotGame {...gameProps} />}
         {view === 'blackjack' && <BlackjackGame {...gameProps} />}
@@ -298,14 +387,16 @@ export default function App() {
         {view === 'coin' && <CoinGame {...gameProps} />}
         {view === 'soldi' && <Soldi {...gameProps} />}
         {view === 'missioni' && <Missioni {...gameProps} />}
-        {view === 'statistiche' && <Statistiche state={state} />}
-        {view === 'premi' && <Premi state={state} />}
+        {view === 'statistiche' && <Statistiche {...gameProps} />}
+        {view === 'premi' && <Premi {...gameProps} vipLevel={vip.level} />}
         {view === 'profilo' && (
           <Profilo
             {...gameProps}
             username={username}
             setUsername={setUsername}
             user={user}
+            cloudStatus={cloudStatus}
+            onRetrySync={() => setSyncNonce((n) => n + 1)}
             onOpenAuth={() => setPhase('auth')}
             onLogout={() => void logout()}
           />
@@ -313,24 +404,105 @@ export default function App() {
       </main>
 
       <nav className="glass-bar" aria-label="Navigazione">
-        {([
-          { v: 'home', icon: 'home', gi: 'gi-home', label: 'Home' },
-          { v: 'slot', icon: 'slot', gi: 'gi-slot', label: 'Slot' },
-          { v: 'soldi', icon: 'coins', gi: 'gi-soldi', label: 'Soldi' },
-          { v: 'missioni', icon: 'target', gi: 'gi-missioni', label: 'Missioni' },
-          { v: 'profilo', icon: 'profile', gi: 'gi-profilo', label: 'Profilo' },
-        ] as const).map((item) => (
-          <button key={item.v} type="button"
-            className={`glass-item ${item.gi} ${view === item.v ? 'glass-on' : ''}`}
-            onClick={() => { setView(item.v); playTone(520, 0.06, 'sine'); }}>
-            <span className="glass-icon"><Icon name={item.icon} size={24} /></span>
-            <span>{item.label}</span>
-          </button>
-        ))}
+        <div className="glass-inner">
+          {([
+            { v: 'home', icon: 'home', label: 'Home' },
+            { v: 'slot', icon: 'slot', label: 'Slot' },
+            { v: 'blackjack', icon: 'cards', label: 'Blackjack' },
+            { v: 'soldi', icon: 'coins', label: 'Soldi' },
+            { v: 'missioni', icon: 'target', label: 'Missioni' },
+          ] as const).map((item) => (
+            <button key={item.v} type="button"
+              className={`glass-item gi-${item.v} ${view === item.v ? 'glass-on' : ''}`}
+              aria-current={view === item.v ? 'page' : undefined}
+              onClick={() => { setView(item.v); playTone(520, 0.06, 'sine'); }}>
+              <span className="glass-icon"><Icon name={item.icon} size={25} /></span>
+              <span className="glass-label">{item.label}</span>
+              {item.v === 'missioni' && missionsReady && <span className="glass-badge" aria-label="Missione da riscuotere" />}
+            </button>
+          ))}
+        </div>
       </nav>
 
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
-      {celebration > 0 && <Celebration amount={celebration} />}
+      {celebration > 0 && <Celebration amount={celebration} onClose={() => setCelebration(0)} />}
+    </div>
+  );
+}
+
+/* ================= BENVENUTO ================= */
+
+function WelcomeDecor() {
+  return (
+    <div className="welcome-decor" aria-hidden="true">
+      <span className="decor-coin decor-coin-a"><LogoCoin size={46} /></span>
+      <span className="decor-coin decor-coin-b"><LogoCoin size={34} /></span>
+      <span className="decor-coin decor-coin-c"><LogoCoin size={30} /></span>
+      <span className="decor-chip decor-chip-red" />
+      <span className="decor-chip decor-chip-blue" />
+      <span className="decor-spark decor-spark-1">✦</span>
+      <span className="decor-spark decor-spark-2">✦</span>
+      <span className="decor-spark decor-spark-3">✦</span>
+      <span className="decor-spark decor-spark-4">✦</span>
+      <span className="decor-spark decor-spark-5">✦</span>
+    </div>
+  );
+}
+
+const WELCOME_GAMES = [
+  '🎰 Slot', '🃏 Blackjack', '🎡 Roulette', '🎱 Bingo',
+  '🎲 Sic Bo', '🔢 Keno', '🪙 Plinko', '👑 Testa o Croce',
+];
+
+function Welcome({ state, vipName, vipLevel, onEnter }: {
+  state: PlayerState; vipName: string; vipLevel: number; onEnter: () => void;
+}) {
+  const [leaving, setLeaving] = useState(false);
+  const bonusReady = state.lastDailyWheel !== todayKey();
+  const enter = () => {
+    if (leaving) return;
+    setLeaving(true);
+    window.setTimeout(onEnter, 560);
+  };
+  return (
+    <div className={`app auth-screen welcome-screen ${leaving ? 'welcome-leaving' : ''}`} data-theme={state.theme}>
+      <WelcomeDecor />
+      {leaving && (
+        <div className="coin-rain" aria-hidden="true">
+          {Array.from({ length: 42 }, (_, i) => (
+            <span key={i} className="rain-coin" style={{
+              left: `${(i * 61) % 100}%`,
+              animationDelay: `${(i % 14) * 0.035}s`,
+              width: `${16 + (i % 4) * 6}px`,
+              height: `${16 + (i % 4) * 6}px`,
+            }} />
+          ))}
+        </div>
+      )}
+      <div className="welcome-inner">
+        <div className="rise rise-1"><Bulbs count={16} /></div>
+        <p className="welcome-kicker rise rise-2"><i />BENVENUTO IN<i /></p>
+        <div className="logo-hero rise rise-3">
+          <LogoCoin size={96} className="logo-hero-coin" />
+          <h1 className="logo-text logo-hero-title">DRUMS LUCK</h1>
+          <p className="logo-sub">CASINÒ · COINS VIRTUALI</p>
+        </div>
+        <div className="rise rise-3"><Bulbs count={16} /></div>
+        <p className="welcome-games rise rise-4">
+          {WELCOME_GAMES.map((g, i) => (
+            <span key={g}>{i > 0 && <em className={i % 2 ? 'sep-cool' : 'sep-hot'}>·</em>}{g}</span>
+          ))}
+        </p>
+        <div className="welcome-chips rise rise-4">
+          <span className="glass-chip glass-chip-gold">★ JACKPOT {fmt(state.jackpot)}</span>
+          <span className="glass-chip">🪙 {fmt(state.balance)} · VIP {vipName} liv. {vipLevel}</span>
+          {bonusReady && <span className="glass-chip glass-chip-bonus">🎁 Ruota bonus pronta</span>}
+        </div>
+        <button type="button" className="btn-enter rise rise-5" onClick={enter}>
+          ▶ ENTRA NEL CASINÒ
+        </button>
+        <p className="welcome-foot rise rise-5">Otto tavoli, un solo saldo</p>
+      </div>
     </div>
   );
 }
@@ -348,7 +520,7 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<UiError | null>(null);
   const [note, setNote] = useState('');
 
   const submit = async () => {
@@ -356,19 +528,19 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
     const cleanEmail = email.trim();
     const cleanName = name.trim().slice(0, 20);
     if (tab === 'up' && cleanName.length < 2) {
-      setError('Scegli un nome giocatore di almeno 2 caratteri.');
+      setError({ msg: 'Scegli un nome giocatore di almeno 2 caratteri.' });
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError('Email non valida: controlla di averla scritta bene.');
+      setError({ msg: 'Email non valida: controlla di averla scritta bene, senza spazi.' });
       return;
     }
     if (password.length < 6) {
-      setError('Password troppo corta: usa almeno 6 caratteri.');
+      setError({ msg: 'Password troppo corta: usa almeno 6 caratteri.' });
       return;
     }
     setBusy(true);
-    setError('');
+    setError(null);
     setNote('');
     try {
       if (tab === 'up') {
@@ -378,12 +550,17 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
           options: { data: { username: cleanName } },
         });
         if (res.error) {
-          setError(authErrorIt(res.error.message));
+          const ui = authErrorIt(res.error);
+          setError(ui);
+          if (ui.alreadyRegistered) setTab('in');
         } else if (res.data.user && res.data.user.identities?.length === 0) {
-          setError('Questo account è già registrato: passa ad ACCEDI.');
+          // Supabase non rivela se l'email esiste: identities vuote = già registrato.
+          setError({ msg: 'Questo account è già registrato: ti ho spostato su ACCEDI, entra con la stessa password.' });
+          setTab('in');
+          setPassword('');
         } else if (!res.data.session) {
           onSaveName(cleanName);
-          setNote('Registrazione fatta! Ti abbiamo inviato una email: apri il link di conferma, poi accedi qui.');
+          setNote('Account creato, ma Supabase richiede la conferma email: apri il link che ti ha inviato (controlla Spam), poi tocca ACCEDI qui sotto. Se non arriva nulla, disattiva "Confirm email" in Supabase → Authentication → Providers → Email e registrati di nuovo.');
           setTab('in');
           setPassword('');
         } else {
@@ -392,14 +569,14 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
       } else {
         const res = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
         if (res.error) {
-          setError(authErrorIt(res.error.message));
+          setError(authErrorIt(res.error));
         } else {
           const metaName = res.data.user?.user_metadata?.username;
           onSuccess(typeof metaName === 'string' ? metaName : undefined);
         }
       }
-    } catch {
-      setError('Connessione non riuscita: controlla internet e riprova.');
+    } catch (e) {
+      setError(authErrorIt(e instanceof Error ? { message: e.message } : null));
     } finally {
       setBusy(false);
     }
@@ -407,42 +584,58 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
 
   return (
     <div className="app auth-screen">
-      <FloatingCoins count={14} />
-      <div className="welcome-inner">
-        <Bulbs count={18} />
-        <p className="welcome-kicker">BENVENUTO IN</p>
-        <h1 className="logo-neon">DRUMS LUCK</h1>
+      <WelcomeDecor />
+      <div className="welcome-inner welcome-inner-auth">
+        <div className="rise rise-1"><Bulbs count={16} /></div>
+        <p className="welcome-kicker rise rise-2"><i />BENVENUTO IN<i /></p>
+        <div className="logo-hero logo-hero-auth rise rise-3">
+          <LogoCoin size={72} className="logo-hero-coin" />
+          <h1 className="logo-text logo-hero-title">DRUMS LUCK</h1>
+          <p className="logo-sub">CASINÒ · COINS VIRTUALI</p>
+        </div>
+        <div className="rise rise-3"><Bulbs count={16} /></div>
 
-        <div className="auth-card">
+        <div className="auth-card rise rise-4">
+          <p className="auth-status">
+            <span className={`status-dot ${supabaseConfigured ? 'status-ok' : 'status-off'}`} />
+            {supabaseConfigured
+              ? 'Online: collegato'
+              : supabaseMisconfigured
+                ? 'Online: configurazione da correggere'
+                : 'Online: non configurato'}
+          </p>
+          {supabaseMisconfigured && supabaseConfigProblem && (
+            <p className="auth-error" role="alert">{supabaseConfigProblem}</p>
+          )}
           {supabaseConfigured ? (
             <>
               <div className="auth-tabs" role="tablist" aria-label="Accedi o registrati">
                 <button type="button" role="tab" aria-selected={tab === 'in'}
-                  className={`auth-tab ${tab === 'in' ? 'auth-tab-on' : ''}`}
-                  onClick={() => { setTab('in'); setError(''); }}>
+                  className={`auth-tab auth-tab-in ${tab === 'in' ? 'auth-tab-on' : ''}`}
+                  onClick={() => { setTab('in'); setError(null); }}>
                   ACCEDI
                 </button>
                 <button type="button" role="tab" aria-selected={tab === 'up'}
-                  className={`auth-tab ${tab === 'up' ? 'auth-tab-on' : ''}`}
-                  onClick={() => { setTab('up'); setError(''); }}>
+                  className={`auth-tab auth-tab-up ${tab === 'up' ? 'auth-tab-on' : ''}`}
+                  onClick={() => { setTab('up'); setError(null); }}>
                   REGISTRATI
                 </button>
               </div>
 
               {tab === 'up' && (
                 <label className="field">
-                  <span><Icon name="profile" size={15} /> Nome giocatore</span>
+                  <span>Nome giocatore</span>
                   <input value={name} maxLength={20} autoComplete="username"
                     onChange={(e) => setName(e.target.value)} placeholder="Es. Mattia" />
                 </label>
               )}
               <label className="field">
-                <span><Icon name="mail" size={15} /> Email</span>
+                <span>Email</span>
                 <input type="email" autoComplete="email" inputMode="email" value={email}
                   onChange={(e) => setEmail(e.target.value)} placeholder="nome@esempio.it" />
               </label>
               <label className="field">
-                <span><Icon name="key" size={15} /> Password</span>
+                <span>Password</span>
                 <input type="password"
                   autoComplete={tab === 'up' ? 'new-password' : 'current-password'}
                   value={password}
@@ -451,7 +644,12 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
                   placeholder="almeno 6 caratteri" />
               </label>
 
-              {error && <p className="auth-error" role="alert">{error}</p>}
+              {error && (
+                <div className="auth-error" role="alert">
+                  <p>{error.msg}</p>
+                  {error.tech && <p className="auth-tech">Dettaglio tecnico: {error.tech}</p>}
+                </div>
+              )}
               {note && <p className="auth-note">{note}</p>}
 
               <button type="button" className="btn btn-main btn-block" disabled={busy}
@@ -462,8 +660,9 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
             </>
           ) : (
             <p className="auth-note">
-              <Icon name="lock" size={15} /> L'account online non è ancora attivo su questa
-              versione: per ora puoi giocare come ospite, con i progressi salvati su questo dispositivo.
+              {supabaseMisconfigured
+                ? 'Correggi la configurazione qui sopra per attivare gli account. Intanto puoi giocare come ospite, con i progressi salvati su questo dispositivo.'
+                : 'L’account online non è ancora attivo su questa versione: per ora puoi giocare come ospite, con i progressi salvati su questo dispositivo.'}
             </p>
           )}
 
@@ -479,25 +678,50 @@ function AuthScreen({ initialUsername, onGuest, onSuccess, onSaveName }: {
   );
 }
 
-function Celebration({ amount }: { amount: number }) {
-  const tier = amount >= 20000 ? 'EPIC WIN' : amount >= 8000 ? 'MEGA WIN'
-    : amount >= 3000 ? 'BIG WIN' : amount >= 1000 ? 'SUPER WIN' : 'BELLA VINCITA';
-  const coins = amount >= 3000 ? 42 : amount >= 1000 ? 28 : 16;
+function Celebration({ amount, onClose }: { amount: number; onClose: () => void }) {
+  const tier = amount >= 20000 ? 5 : amount >= 8000 ? 4 : amount >= 3000 ? 3
+    : amount >= 1000 ? 2 : amount >= 300 ? 1 : 0;
+  const label = ['VINCITA', 'BELLA VINCITA', 'SUPER WIN', 'BIG WIN', 'MEGA WIN', 'EPIC WIN'][tier];
+  const icon = ['⭐', '⭐', '🏆', '💎', '👑', '👑'][tier];
+  const particles = [22, 40, 66, 96, 134, 182][tier];
+  const [shown, setShown] = useState(0);
+
+  useEffect(() => {
+    const start = performance.now();
+    const dur = 700 + tier * 350;
+    let raf = 0;
+    const tick = (t: number) => {
+      const k = Math.min(1, (t - start) / dur);
+      setShown(Math.round(amount * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [amount, tier]);
+
   return (
-    <div className="celebration" aria-hidden>
-      {Array.from({ length: coins }, (_, i) => (
-        <span key={i} className="fall-coin"
+    <div className={`celebration tier-${tier}`} role="status" onClick={tier >= 2 ? onClose : undefined}>
+      {tier >= 1 && <div className="celebration-rays" aria-hidden="true" />}
+      {tier >= 3 && <div className="celebration-flash" aria-hidden="true" />}
+      {Array.from({ length: particles }, (_, i) => (
+        <span key={i} className={`fall-particle fp-${i % 6}`} aria-hidden="true"
           style={{
             left: `${(i * 97) % 100}%`,
-            animationDelay: `${(i % 12) * 0.09}s`,
-            width: `${18 + (i % 4) * 7}px`,
-            height: `${18 + (i % 4) * 7}px`,
+            animationDelay: `${(i % 16) * 0.08}s`,
+            width: `${10 + (i % 4) * 6}px`,
+            height: `${10 + (i % 4) * 6}px`,
           }} />
       ))}
+      {Array.from({ length: [0, 0, 2, 4, 7, 11][tier] }, (_, i) => (
+        <span key={`fw${i}`} className="firework" aria-hidden="true"
+          style={{ left: `${12 + ((i * 29) % 76)}%`, top: `${14 + ((i * 17) % 34)}%`, animationDelay: `${i * 0.28}s` }} />
+      ))}
       <div className="celebration-card">
-        <Icon name={amount >= 3000 ? 'trophy' : 'star'} size={34} />
-        <strong>{tier}</strong>
-        <span>+{fmt(amount)} coins</span>
+        <span className="celebration-icon" aria-hidden="true">{icon}</span>
+        <strong className="logo-text celebration-label">{label}</strong>
+        <span className="celebration-amount">+{fmt(shown)}</span>
+        <span className="celebration-sub">COINS</span>
+        {tier >= 2 && <span className="celebration-tap">Tocca per chiudere</span>}
       </div>
     </div>
   );
@@ -505,63 +729,148 @@ function Celebration({ amount }: { amount: number }) {
 
 /* ================= HOME ================= */
 
-function Home({ state, username, user, xpPct, go }: {
-  state: PlayerState; username: string; user: User | null; xpPct: number; go: (v: View) => void;
+function Home(props: GameProps & {
+  username: string; user: User | null; xpPct: number; go: (v: View) => void;
 }) {
+  const { state, apply, username, user, xpPct, go } = props;
   const vip = vipFor(state.xp);
+  const bonusReady = state.lastDailyWheel !== todayKey();
+  const missionsReady = MISSIONS.some(
+    (m) => !state.claimedMissions.includes(m.id) && m.progress(state) >= m.target,
+  );
+  const miniSyms = ['wild', 'seven', 'crown', 'gem', 'star', 'bell', 'cherry', 'scatter'];
+  const [miniTick, setMiniTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setMiniTick((t) => t + 1), 1400);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const tilt = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - 0.5;
+    const y = (e.clientY - r.top) / r.height - 0.5;
+    el.style.transform = `perspective(900px) rotateY(${x * 10}deg) rotateX(${-y * 10}deg)`;
+  };
+  const untilt = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.transform = '';
+  };
+
+  const badgeFor = (g: (typeof GAMES)[number]) => {
+    if (g.key === 'slot') return `JACKPOT ${fmt(state.jackpot)}`;
+    if (g.key === 'coin' && state.coinPot > 0) return `IN GIOCO ${fmt(state.coinPot)}`;
+    return g.badge;
+  };
+
+  const card = (g: (typeof GAMES)[number], wide = false) => (
+    <button key={g.key} type="button"
+      className={`game-card card-${g.key} ${wide ? 'game-card-wide' : ''}`}
+      style={{ animationDelay: `${120 + GAMES.indexOf(g) * 80}ms` }}
+      onPointerMove={tilt} onPointerLeave={untilt}
+      onClick={() => { go(g.key); props.playTone(660, 0.08, 'triangle'); }}>
+      <span className="game-card-main">
+        <span className="game-card-head">
+          <span className="game-card-title">{g.title}<em style={{ color: g.color }}>{g.accent}</em></span>
+          {!wide && <span className="game-card-art"><GameArt game={g.key} /></span>}
+        </span>
+        <span className="game-card-desc">{g.desc}</span>
+        <span className="game-card-foot">
+          <span className="game-card-badge">{badgeFor(g)}</span>
+          {!wide && <span className="game-card-play">▶ GIOCA</span>}
+        </span>
+      </span>
+      {g.key === 'slot' && (
+        <span className="slot-mini-col">
+          <span className="slot-mini-reels" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="slot-mini-cell">
+                <SlotSymbol id={miniSyms[(miniTick + i * 3) % miniSyms.length]} />
+              </span>
+            ))}
+          </span>
+          <span className="game-card-play game-card-play-gold">▶ GIOCA</span>
+        </span>
+      )}
+      {g.key === 'coin' && (
+        <span className="coin-mini-col">
+          <span className="coin-mini-coins" aria-hidden="true">
+            <CoinFace side="T" />
+            <CoinFace side="C" />
+          </span>
+          <span className="game-card-play game-card-play-gold">▶ GIOCA</span>
+        </span>
+      )}
+    </button>
+  );
+
+  const byKey = (k: GameKey) => GAMES.find((g) => g.key === k)!;
+
   return (
     <section className="home">
-      <div className="home-hero">
-        <div>
-          <h2>Ciao, {username}!</h2>
-          <p className="muted small">
-            <Icon name="crown" size={14} /> VIP {vip.name} · liv. {vip.level} · {fmt(state.xp)} XP
-            {vip.next ? ` · prossimo a ${fmt(vip.next)}` : ' · livello massimo'}
-          </p>
+      <header className="home-header">
+        <button type="button" className="level-circle" onClick={() => go('profilo')}
+          aria-label={`Profilo, livello ${vip.level}`}>{vip.level}</button>
+        <div className="home-vip">
+          <strong>VIP {vip.name}</strong>
+          <span className="muted small">{username}{user ? ' · online' : ' · ospite'}</span>
           <div className="xp-track" aria-hidden><div className="xp-fill" style={{ width: `${xpPct}%` }} /></div>
-          <p className="muted small">
-            {user
-              ? <><Icon name="check" size={14} /> Account collegato · salvataggio online</>
-              : <><Icon name="profile" size={14} /> Ospite · salvataggio su questo dispositivo</>}
-          </p>
+          <span className="xp-text">{fmt(state.xp)} XP{vip.next ? ` / ${fmt(vip.next)}` : ' · MAX'}</span>
         </div>
-        <button type="button" className="hero-balance" onClick={() => go('soldi')}>
-          <span>Saldo</span>
-          <strong><Icon name="coin" size={20} /> {fmt(state.balance)}</strong>
-          <span className="muted small"><Icon name="vault" size={14} /> Cassaforte {fmt(state.vault)}</span>
+        <button type="button" className="balance-pill" onClick={() => go('soldi')}>
+          <Icon name="coin" size={16} /> {fmt(state.balance)}
+        </button>
+        <div className="toggles">
+          <button type="button" className={`toggle-btn ${state.sound ? 'toggle-on' : ''}`}
+            aria-label={state.sound ? 'Disattiva suoni' : 'Attiva suoni'} aria-pressed={state.sound}
+            onClick={() => apply((d) => { d.sound = !d.sound; })}>
+            <Icon name="bell" size={18} />
+          </button>
+          <button type="button" className={`toggle-btn toggle-cool ${state.vibration ? 'toggle-on' : ''}`}
+            aria-label={state.vibration ? 'Disattiva vibrazione' : 'Attiva vibrazione'} aria-pressed={state.vibration}
+            onClick={() => { apply((d) => { d.vibration = !d.vibration; }); props.buzz(40); }}>
+            <Icon name="flame" size={18} />
+          </button>
+        </div>
+      </header>
+
+      <div className="home-logo-row">
+        <span className="logo-compact">
+          <LogoCoin size={42} />
+          <span className="logo-text logo-compact-title">DRUMS LUCK</span>
+        </span>
+        <button type="button" className="jackpot-box" onClick={() => go('slot')}>
+          <span>JACKPOT PROGRESSIVO</span>
+          <strong>{fmt(state.jackpot)}</strong>
         </button>
       </div>
 
-      <h3 className="section-title">SCEGLI IL GIOCO</h3>
+      {bonusReady && (
+        <button type="button" className="bonus-banner" onClick={() => go('soldi')}>
+          🎁 Ruota bonus giornaliera pronta: girala gratis!
+        </button>
+      )}
+
+      <h2 className="section-title">🎲 SCEGLI IL GIOCO 🎲</h2>
+
       <div className="game-grid">
-        {GAMES.map((g) => (
-          <button key={g.key} type="button" className={`game-card card-${g.key}`}
-            onClick={() => go(g.key)}>
-            <span className="game-card-top">
-              <span className="game-card-title">{g.title}</span>
-              <span className="game-card-badge">
-                {g.key === 'slot' ? `JACKPOT ${fmt(state.jackpot)}`
-                  : g.key === 'coin' && state.coinPot > 0 ? `IN GIOCO ${fmt(state.coinPot)}`
-                  : g.badge}
-              </span>
-            </span>
-            <span className="game-card-desc">{g.desc}</span>
-            <span className="game-card-play">GIOCA</span>
-            <span className="game-card-art"><GameArt game={g.key} /></span>
-          </button>
-        ))}
+        <div className="game-row game-row-slot">{card(byKey('slot'), true)}</div>
+        <div className="game-row">{card(byKey('blackjack'))}{card(byKey('roulette'))}</div>
+        <div className="game-row">{card(byKey('bingo'))}{card(byKey('sicbo'))}</div>
+        <div className="game-row">{card(byKey('keno'))}{card(byKey('plinko'))}</div>
+        <div className="game-row game-row-coin">{card(byKey('coin'), true)}</div>
       </div>
 
       <div className="shortcut-row">
         {([
-          { v: 'soldi', icon: 'coins', label: 'Soldi' },
-          { v: 'missioni', icon: 'target', label: 'Missioni' },
-          { v: 'statistiche', icon: 'chart', label: 'Statistiche' },
-          { v: 'premi', icon: 'trophy', label: 'Premi' },
+          { v: 'soldi', emoji: '💰', label: 'Soldi', ping: bonusReady },
+          { v: 'missioni', emoji: '🎯', label: 'Missioni', ping: missionsReady },
+          { v: 'statistiche', emoji: '📊', label: 'Stats', ping: false },
+          { v: 'premi', emoji: '🏆', label: 'Premi', ping: false },
         ] as const).map((s) => (
           <button key={s.v} type="button" className="shortcut" onClick={() => go(s.v)}>
-            <Icon name={s.icon} size={22} />
+            <span className="shortcut-emoji" aria-hidden="true">{s.emoji}</span>
             <span>{s.label}</span>
+            {s.ping && <span className="shortcut-ping" aria-label="Novità" />}
           </button>
         ))}
       </div>
@@ -590,6 +899,7 @@ function Soldi(props: GameProps) {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultAmount, setVaultAmount] = useState(500);
+  const [vaultBurst, setVaultBurst] = useState(0);
   const broke = state.balance + state.vault + state.coinPot < 100;
   const rescueDone = state.lastRescue === today;
 
@@ -612,9 +922,9 @@ function Soldi(props: GameProps) {
     const idx = Math.floor(Math.random() * WHEEL_PRIZES.length);
     const prize = WHEEL_PRIZES[idx];
     const slice = 360 / WHEEL_PRIZES.length;
-    setWheelDeg((deg) => deg + 360 * 5 + ((360 - idx * slice - slice / 2 - (deg % 360)) % 360));
+    setWheelDeg((deg) => deg + 360 * 6 + ((360 - idx * slice - slice / 2 - (deg % 360)) % 360));
     props.playTone(400, 0.5, 'sine');
-    await sleep(3400);
+    await sleep(4200);
     apply((d) => {
       d.lastDailyWheel = today;
       d.balance += prize;
@@ -664,45 +974,61 @@ function Soldi(props: GameProps) {
       if (dir === 'in') { d.balance -= amount; d.vault += amount; }
       else { d.vault -= amount; d.balance += amount; }
     });
+    setVaultBurst((n) => n + 1);
     props.toast(dir === 'in' ? `Depositati ${fmt(amount)} nel caveau.` : `Prelevati ${fmt(amount)} dal caveau.`);
     props.buzz(40);
   };
 
   return (
-    <section className="game">
-      <div className="game-head">
-        <h2><Icon name="coins" size={24} /> SOLDI</h2>
-        <p>Saldo {fmt(state.balance)} · Cassaforte {fmt(state.vault)} · coins finti</p>
+    <section className="game soldi">
+      <h2 className="page-title logo-text">SOLDI</h2>
+      <div className="money-cards">
+        <div className="money-card money-card-gold">
+          <span>💰 SALDO</span>
+          <strong>{fmt(state.balance)}</strong>
+        </div>
+        <button type="button" className="money-card money-card-cool" onClick={() => setTab('cassaforte')}>
+          <span>🔐 CASSAFORTE</span>
+          <strong>{fmt(state.vault)}</strong>
+        </button>
       </div>
-      <div className="seg-row">
+      <div className="seg-row" role="tablist" aria-label="Sezioni soldi">
         {([
-          { t: 'ricariche', icon: 'coins', label: 'Ricariche' },
-          { t: 'ruota', icon: 'wheel', label: 'Ruota bonus' },
-          { t: 'cassaforte', icon: 'vault', label: 'Cassaforte' },
+          { t: 'ricariche', label: 'Ricariche', badge: usedToday < 3 },
+          { t: 'ruota', label: 'Ruota bonus', badge: !wheelDone },
+          { t: 'cassaforte', label: 'Cassaforte', badge: false },
         ] as const).map((item) => (
-          <button key={item.t} type="button" className={`seg ${tab === item.t ? 'seg-on' : ''}`}
+          <button key={item.t} type="button" role="tab" aria-selected={tab === item.t}
+            className={`seg ${tab === item.t ? 'seg-on' : ''}`}
             onClick={() => setTab(item.t)}>
-            <Icon name={item.icon} size={16} /> {item.label}
+            {item.label}
+            {item.badge && <span className="seg-badge" aria-label="Disponibile" />}
           </button>
         ))}
       </div>
 
       {tab === 'ricariche' && (
         <div className="panel">
-          <p>Ricariche gratuite di oggi: <strong>{usedToday}/3 usate</strong>. Dopo la terza si disabilitano fino a domani.</p>
+          <div className="recharge-head">
+            <p>Ricariche gratuite di oggi</p>
+            <span className="recharge-dots" aria-label={`${usedToday} di 3 usate`}>
+              {[0, 1, 2].map((i) => <i key={i} className={i < usedToday ? 'dot-used' : 'dot-ready'} />)}
+            </span>
+          </div>
+          <p className="muted small">Dopo la terza si disabilitano fino a domani.</p>
           <div className="recharge-grid">
             {RECHARGES.map((r) => (
-              <button key={r.id} type="button" className="recharge-card"
+              <button key={r.id} type="button" className={`recharge-card recharge-${r.id}`}
                 disabled={usedToday >= 3} onClick={() => recharge(r.amount, r.label)}>
                 <Icon name="coins" size={26} />
-                <span>{r.label}</span>
+                <span className="recharge-name">{r.label}</span>
                 <strong>+{fmt(r.amount)}</strong>
-                <span className="muted small">{usedToday >= 3 ? 'Esaurite' : 'Gratis'}</span>
+                <span className="recharge-use">{usedToday >= 3 ? 'Esaurite' : `Usa ${3 - usedToday}`}</span>
               </button>
             ))}
           </div>
           {broke && (
-            <button type="button" className="btn btn-gold btn-block" disabled={rescueDone} onClick={rescue}>
+            <button type="button" className="btn btn-rescue btn-block" disabled={rescueDone} onClick={rescue}>
               <Icon name="gift" size={18} /> {rescueDone ? 'Bonus anti-bancarotta già usato oggi' : 'Bonus anti-bancarotta +1.000'}
             </button>
           )}
@@ -720,7 +1046,7 @@ function Soldi(props: GameProps) {
                   {fmt(p)}
                 </span>
               ))}
-              <div className="wheel-center"><Icon name="gift" size={30} /></div>
+              <div className="wheel-center"><LogoCoin size={54} /></div>
             </div>
           </div>
           <p className="game-msg">{wheelMsg || (wheelDone ? 'Ruota già girata oggi: torna domani!' : 'Un giro gratis al giorno!')}</p>
@@ -732,16 +1058,33 @@ function Soldi(props: GameProps) {
       )}
 
       {tab === 'cassaforte' && (
-        <div className="panel center">
+        <div className="panel center vault-panel">
+          <div className="vault-head">
+            <strong>🔐 Caveau</strong>
+            <span className="vault-pill">{vaultOpen ? '🔓 Aperto' : '🔒 Bloccato'}</span>
+          </div>
           <button type="button"
             className={`vault ${vaultOpen ? 'vault-open' : ''} ${vaultBusy ? 'vault-busy' : ''}`}
             onClick={() => void toggleVault()}
             aria-pressed={vaultOpen}
             aria-label={vaultOpen ? 'Chiudi e blocca il caveau' : 'Apri il caveau'}>
             <span className="vault-inside">
+              <span className="vault-rays" aria-hidden="true" />
               <span className="vault-label">NEL CAVEAU</span>
               <strong>{fmt(state.vault)}</strong>
               <span className="vault-label">COINS AL SICURO</span>
+              <span className="vault-treasure" aria-hidden="true">
+                <i className="coin-pile pile-a" /><i className="coin-pile pile-b" />
+                <i className="ingot ingot-a" /><i className="ingot ingot-b" />
+                <LogoCoin size={34} />
+              </span>
+              {vaultBurst > 0 && (
+                <span key={vaultBurst} className="vault-burst" aria-hidden="true">
+                  {Array.from({ length: 14 }, (_, i) => (
+                    <i key={i} style={{ '--a': `${i * 26}deg` } as CSSProperties} />
+                  ))}
+                </span>
+              )}
             </span>
             <VaultArt open={vaultOpen} busy={vaultBusy} />
           </button>
@@ -759,9 +1102,9 @@ function Soldi(props: GameProps) {
             ))}
           </div>
           <div className="action-row">
-            <button type="button" className="btn btn-main" disabled={!vaultOpen || vaultBusy}
+            <button type="button" className="btn btn-deposit" disabled={!vaultOpen || vaultBusy}
               onClick={() => moveVault('in')}>DEPOSITA</button>
-            <button type="button" className="btn btn-gold" disabled={!vaultOpen || vaultBusy}
+            <button type="button" className="btn btn-withdraw" disabled={!vaultOpen || vaultBusy}
               onClick={() => moveVault('out')}>PRELEVA</button>
           </div>
         </div>
@@ -784,6 +1127,14 @@ function Missioni(props: GameProps) {
     safePage * MISSIONS_PER_PAGE + MISSIONS_PER_PAGE,
   );
   const claimedCount = MISSIONS.filter((m) => state.claimedMissions.includes(m.id)).length;
+  const readyCount = MISSIONS.filter(
+    (m) => !state.claimedMissions.includes(m.id) && m.progress(state) >= m.target,
+  ).length;
+  const missionIcon = (id: string) =>
+    id.startsWith('slot') ? '🎰' : id.startsWith('bj') ? '🃏' : id.startsWith('roulette') ? '🎡'
+    : id.startsWith('bingo') ? '🎱' : id.startsWith('sicbo') ? '🎲' : id.startsWith('keno') ? '🔢'
+    : id.startsWith('plinko') ? '🪙' : id.startsWith('coin') ? '👑' : id.startsWith('streak') ? '🔥'
+    : id.startsWith('rich') ? '💰' : '🎯';
 
   const claim = (id: string, reward: number, title: string) => {
     apply((d) => {
@@ -799,27 +1150,29 @@ function Missioni(props: GameProps) {
 
   return (
     <section className="game">
-      <div className="game-head">
-        <h2><Icon name="target" size={24} /> MISSIONI</h2>
-        <p>Completa le missioni e riscuoti i premi · {claimedCount}/{MISSIONS.length} riscosse</p>
-      </div>
+      <h2 className="page-title logo-text">MISSIONI</h2>
+      <p className="page-sub">
+        Completa le missioni e riscuoti i premi · {claimedCount}/{MISSIONS.length} riscosse
+        {readyCount > 0 && <strong className="ready-note"> · {readyCount} da riscuotere!</strong>}
+      </p>
       <div className="mission-list">
         {visible.map((m) => {
           const progress = Math.min(m.progress(state), m.target);
           const done = progress >= m.target;
           const claimed = state.claimedMissions.includes(m.id);
           return (
-            <div key={m.id} className={`mission ${claimed ? 'mission-done' : ''}`}>
+            <div key={m.id} className={`mission ${claimed ? 'mission-done' : ''} ${done && !claimed ? 'mission-ready' : ''}`}>
+              <span className="mission-icon" aria-hidden="true">{missionIcon(m.id)}</span>
               <div className="mission-main">
                 <strong>{m.title}</strong>
-                <span className="muted small">{fmt(progress)} / {fmt(m.target)} · premio {fmt(m.reward)}</span>
+                <span className="muted small">{fmt(progress)} / {fmt(m.target)} · <em className="mission-reward">premio {fmt(m.reward)}</em></span>
                 <div className="xp-track"><div className="xp-fill" style={{ width: `${(progress / m.target) * 100}%` }} /></div>
               </div>
               {claimed
                 ? <span className="mission-check"><Icon name="check" size={20} /></span>
-                : <button type="button" className="btn btn-small" disabled={!done}
+                : <button type="button" className={`btn btn-small ${done ? 'btn-claim' : 'btn-ghost'}`} disabled={!done}
                     onClick={() => claim(m.id, m.reward, m.title)}>
-                    {done ? 'RISCUOTI' : 'In corso'}
+                    {done ? 'RISCUOTI' : `${Math.floor((progress / m.target) * 100)}%`}
                   </button>}
             </div>
           );
@@ -842,61 +1195,137 @@ function Missioni(props: GameProps) {
 
 /* ================= STATISTICHE ================= */
 
-function Statistiche({ state }: { state: PlayerState }) {
+function Statistiche(props: GameProps) {
+  const { state, apply } = props;
   const vip = vipFor(state.xp);
-  const total = state.balance + state.vault + state.coinPot;
+  const xpPct = vip.next ? Math.min(100, ((state.xp - vip.need) / (vip.next - vip.need)) * 100) : 100;
+  const [tab, setTab] = useState<'slot' | 'blackjack' | 'tavoli' | 'storico'>('slot');
+  const [confirmReset, setConfirmReset] = useState(false);
   const keys = Object.keys(GAME_LABELS) as GameKey[];
-  const played = keys.reduce((a, k) => a + state.stats[k].played, 0);
-  const won = keys.reduce((a, k) => a + state.stats[k].won, 0);
+  const slot = state.stats.slot;
+  const bj = state.stats.blackjack;
 
   return (
     <section className="game">
-      <div className="game-head">
-        <h2><Icon name="chart" size={24} /> STATISTICHE</h2>
-        <p>
-          Totale {fmt(total)} coins · VIP {vip.name} liv. {vip.level} · {fmt(state.xp)} XP
-          {' · '}<Icon name="flame" size={14} /> serie migliore {state.bestStreak}
-        </p>
+      <h2 className="page-title logo-text">STATISTICHE</h2>
+      <div className="vip-card">
+        <span className="level-circle level-circle-lg">{vip.level}</span>
+        <div className="vip-card-main">
+          <strong>👑 VIP {vip.name} · livello {vip.level}</strong>
+          <div className="xp-track" aria-hidden><div className="xp-fill" style={{ width: `${xpPct}%` }} /></div>
+          <span className="xp-text">
+            {fmt(state.xp)} XP{vip.next ? ` / ${fmt(vip.next)} al prossimo livello` : ' · livello massimo'}
+            {' · '}🔥 serie migliore {state.bestStreak}
+            {' · '}totale {fmt(state.balance + state.vault + state.coinPot)} coins
+          </span>
+        </div>
+      </div>
+      <div className="seg-row" role="tablist" aria-label="Sezioni statistiche">
+        {([
+          { t: 'slot', label: '🎰 Slot' },
+          { t: 'blackjack', label: '🃏 Blackjack' },
+          { t: 'tavoli', label: '🎲 Tavoli' },
+          { t: 'storico', label: '🕘 Storico' },
+        ] as const).map((item) => (
+          <button key={item.t} type="button" role="tab" aria-selected={tab === item.t}
+            className={`seg ${tab === item.t ? 'seg-on' : ''}`} onClick={() => setTab(item.t)}>
+            {item.label}
+          </button>
+        ))}
       </div>
 
-      <div className="panel">
-        <table className="stats-table">
-          <thead>
-            <tr><th>Gioco</th><th>Partite</th><th>Vinte</th><th>Miglior vincita</th></tr>
-          </thead>
-          <tbody>
-            {keys.map((k) => (
-              <tr key={k}>
-                <td>{GAME_LABELS[k]}</td>
-                <td>{fmt(state.stats[k].played)}</td>
-                <td>{fmt(state.stats[k].won)}</td>
-                <td>{fmt(Math.max(0, state.stats[k].bestWin))}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr><td>Totale</td><td>{fmt(played)}</td><td>{fmt(won)}</td><td>—</td></tr>
-          </tfoot>
-        </table>
-      </div>
+      {tab === 'slot' && (
+        <div className="stat-grid">
+          {[
+            { e: '🎰', v: slot.played, l: 'Giri' },
+            { e: '🏆', v: slot.won, l: 'Vincite' },
+            { e: '💎', v: Math.max(0, slot.bestWin), l: 'Miglior vincita' },
+            { e: '★', v: state.jackpot, l: 'Jackpot' },
+            { e: '🪙', v: slot.wagered, l: 'Puntati' },
+            { e: '💰', v: slot.payout, l: 'Incassati' },
+            { e: '🎁', v: state.freeSpins, l: 'Giri gratis' },
+            { e: '🔥', v: state.currentStreak, l: 'Serie attuale' },
+          ].map((c) => (
+            <div key={c.l} className="stat-cell">
+              <span aria-hidden="true">{c.e}</span>
+              <strong>{fmt(c.v)}</strong>
+              <em>{c.l}</em>
+            </div>
+          ))}
+        </div>
+      )}
 
-      <div className="panel">
-        <h3><Icon name="bell" size={18} /> Ultime giocate</h3>
-        {state.history.length === 0
-          ? <p className="muted">Ancora nessuna giocata.</p>
-          : (
-            <ul className="history-list">
-              {state.history.slice(0, 5).map((h, i) => (
-                <li key={i}>
-                  <span><strong>{h.game}</strong> · {h.text}</span>
-                  <span className={h.delta >= 0 ? 'delta-pos' : 'delta-neg'}>
-                    {h.delta >= 0 ? '+' : ''}{fmt(h.delta)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+      {tab === 'blackjack' && (
+        <div className="bj-stats">
+          {[
+            { v: bj.played, l: 'Mani giocate' },
+            { v: bj.won, l: 'Mani vinte' },
+            { v: Math.max(0, bj.bestWin), l: 'Miglior vincita' },
+            { v: bj.wagered, l: 'Puntati' },
+            { v: bj.payout, l: 'Incassati' },
+            { v: bj.played ? Math.round((bj.won / bj.played) * 100) : 0, l: '% vittorie' },
+          ].map((c) => (
+            <div key={c.l} className="bj-stat-cell">
+              <strong>{fmt(c.v)}{c.l === '% vittorie' ? '%' : ''}</strong>
+              <em>{c.l}</em>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'tavoli' && (
+        <div className="table-stats">
+          {keys.filter((k) => k !== 'slot' && k !== 'blackjack').map((k) => {
+            const g = GAMES.find((x) => x.key === k)!;
+            const st = state.stats[k];
+            return (
+              <div key={k} className="table-stat-row" style={{ borderColor: g.color }}>
+                <strong>{g.title}{g.accent}</strong>
+                <span><em>Partite</em>{fmt(st.played)}</span>
+                <span><em>Vinte</em>{fmt(st.won)}</span>
+                <span><em>Puntati</em>{fmt(st.wagered)}</span>
+                <span><em>Migliore</em>{fmt(Math.max(0, st.bestWin))}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === 'storico' && (
+        <div className="panel history-panel">
+          {state.history.length === 0
+            ? <p className="muted">Ancora nessuna giocata.</p>
+            : (
+              <ul className="history-list">
+                {state.history.slice(0, 7).map((h, i) => (
+                  <li key={i}>
+                    <span><strong>{h.game}</strong> · {h.text}</span>
+                    <span className={h.delta >= 0 ? 'delta-pos' : 'delta-neg'}>
+                      {h.delta >= 0 ? '+' : ''}{fmt(h.delta)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          {confirmReset ? (
+            <div className="action-row">
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirmReset(false)}>ANNULLA</button>
+              <button type="button" className="btn btn-danger"
+                onClick={() => {
+                  apply((d) => Object.assign(d, freshState()));
+                  setConfirmReset(false);
+                  props.toast('Progressi azzerati: riparti da 5.000 coins.');
+                }}>
+                SÌ, AZZERA TUTTO
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-danger-ghost btn-block" onClick={() => setConfirmReset(true)}>
+              Azzera progressi
+            </button>
           )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -914,106 +1343,107 @@ const SLOT_PAY = [
   { id: 'wild', name: 'Wild', pay: [20, 100, 500] },
 ] as const;
 
-function Premi({ state }: { state: PlayerState }) {
-  const [tab, setTab] = useState<'slot' | 'tavolo' | 'numeri'>('slot');
+const THEMES = [
+  { id: 'neon', name: 'Neon', need: 1, dots: ['#0b0618', '#ffd23f', '#ff2e9a', '#22d3ee'] },
+  { id: 'oro', name: 'Oro Reale', need: 3, dots: ['#171003', '#ffe27a', '#ffb020', '#fff3c4'] },
+  { id: 'ghiaccio', name: 'Ghiaccio', need: 5, dots: ['#03101f', '#a5f3fc', '#818cf8', '#67e8f9'] },
+  { id: 'inferno', name: 'Inferno', need: 7, dots: ['#170303', '#ffb020', '#ff2e2e', '#ffd23f'] },
+] as const;
+
+const PAY_LINES = [
+  { name: 'Riga alta', rows: [0, 0, 0, 0, 0] },
+  { name: 'Riga centrale', rows: [1, 1, 1, 1, 1] },
+  { name: 'Riga bassa', rows: [2, 2, 2, 2, 2] },
+  { name: 'V', rows: [0, 1, 2, 1, 0] },
+  { name: 'V rovesciata', rows: [2, 1, 0, 1, 2] },
+];
+
+function Premi(props: GameProps & { vipLevel: number }) {
+  const { state, apply, vipLevel } = props;
+  const [tab, setTab] = useState<'pagamenti' | 'linee' | 'temi'>('pagamenti');
 
   return (
     <section className="game">
-      <div className="game-head">
-        <h2><Icon name="trophy" size={24} /> PREMI</h2>
-        <p>Tabella pagamenti · jackpot slot {fmt(state.jackpot)} coins</p>
-      </div>
-      <div className="seg-row">
+      <h2 className="page-title logo-text">PREMI</h2>
+      <p className="page-sub">★ Jackpot slot {fmt(state.jackpot)} coins · pagamenti su puntata per linea</p>
+      <div className="seg-row" role="tablist" aria-label="Sezioni premi">
         {([
-          { t: 'slot', icon: 'slot', label: 'Slot' },
-          { t: 'tavolo', icon: 'cards', label: 'Tavolo' },
-          { t: 'numeri', icon: 'keno', label: 'Numeri' },
+          { t: 'pagamenti', label: '💰 Pagamenti' },
+          { t: 'linee', label: '〰️ Linee' },
+          { t: 'temi', label: '🎨 Temi' },
         ] as const).map((item) => (
-          <button key={item.t} type="button" className={`seg ${tab === item.t ? 'seg-on' : ''}`}
-            onClick={() => setTab(item.t)}>
-            <Icon name={item.icon} size={16} /> {item.label}
+          <button key={item.t} type="button" role="tab" aria-selected={tab === item.t}
+            className={`seg ${tab === item.t ? 'seg-on' : ''}`} onClick={() => setTab(item.t)}>
+            {item.label}
           </button>
         ))}
       </div>
 
-      {tab === 'slot' && (
-        <div className="panel">
-          <table className="stats-table">
-            <thead>
-              <tr><th>Simbolo</th><th>×3</th><th>×4</th><th>×5</th></tr>
-            </thead>
-            <tbody>
-              {SLOT_PAY.map((s) => (
-                <tr key={s.id}>
-                  <td><SlotSymbol id={s.id} /> {s.name}</td>
-                  <td>×{fmt(s.pay[0])}</td>
-                  <td>×{fmt(s.pay[1])}</td>
-                  <td>×{fmt(s.pay[2])}</td>
-                </tr>
-              ))}
-              <tr>
-                <td><SlotSymbol id="scatter" /> Scatter</td>
-                <td colSpan={3}>3+ ovunque: giri gratis ×2</td>
-              </tr>
-            </tbody>
-          </table>
+      {tab === 'pagamenti' && (
+        <div className="panel pay-panel">
+          <div className="pay-head"><span>Simbolo</span><span>×3</span><span>×4</span><span>×5</span></div>
+          {SLOT_PAY.map((s) => (
+            <div key={s.id} className="pay-row">
+              <span className="pay-sym"><i className="pay-sym-box"><SlotSymbol id={s.id} /></i>{s.name}</span>
+              <strong>×{fmt(s.pay[0])}</strong>
+              <strong>×{fmt(s.pay[1])}</strong>
+              <strong>×{fmt(s.pay[2])}</strong>
+            </div>
+          ))}
+          <div className="pay-row">
+            <span className="pay-sym"><i className="pay-sym-box"><SlotSymbol id="scatter" /></i>Scatter</span>
+            <span className="pay-note">3+ ovunque: giri gratis ×2</span>
+          </div>
           <p className="muted small">
-            5 linee (3 dritte, V e V rovesciata), pagano da sinistra sulla puntata per linea.
             Il Wild sostituisce ogni simbolo. Cinque Sette sulla riga centrale: jackpot progressivo.
+            Blackjack naturale 3:2 · Roulette secco ×35 · Bingo ×200 · Sic Bo triplo ×181 ·
+            Keno 10/10 ×25.000 · Plinko bordi fino a ×1.000 · Testa o Croce ×2.
           </p>
         </div>
       )}
 
-      {tab === 'tavolo' && (
-        <div className="panel">
-          <table className="stats-table">
-            <thead><tr><th>Gioco</th><th>Pagamento</th></tr></thead>
-            <tbody>
-              <tr>
-                <td><Icon name="cards" size={16} /> Blackjack</td>
-                <td>Naturale 3:2 · vittoria pari · pareggio restituito</td>
-              </tr>
-              <tr>
-                <td><Icon name="roulette" size={16} /> Roulette</td>
-                <td>Rosso/Nero, Pari/Dispari, 1–18, 19–36 ×2 · dozzine e colonne ×3 · numero secco 35:1</td>
-              </tr>
-              <tr>
-                <td><Icon name="bingo" size={16} /> Bingo</td>
-                <td>Linea ×5 · doppia linea ×20 · BINGO ×200</td>
-              </tr>
-              <tr>
-                <td><Icon name="dice" size={16} /> Sic Bo</td>
-                <td>Piccolo/Grande, Pari/Dispari ×2 · coppia ×11 · totale esatto fino a ×61 · triplo ×181</td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="muted small">I moltiplicatori includono la puntata, salvo dove indicato come rapporto.</p>
+      {tab === 'linee' && (
+        <div className="lines-grid">
+          {PAY_LINES.map((line) => (
+            <div key={line.name} className="line-card">
+              <svg viewBox="0 0 100 60" className="line-svg" aria-hidden="true">
+                {[0, 1, 2].map((r) => [0, 1, 2, 3, 4].map((c) => (
+                  <circle key={`${r}-${c}`} cx={10 + c * 20} cy={10 + r * 20} r="4"
+                    className={line.rows[c] === r ? 'line-dot-on' : 'line-dot'} />
+                )))}
+                <polyline
+                  points={line.rows.map((r, c) => `${10 + c * 20},${10 + r * 20}`).join(' ')}
+                  className="line-path" />
+              </svg>
+              <strong>{line.name}</strong>
+            </div>
+          ))}
+          <p className="muted small lines-note">
+            5 linee, pagano da sinistra: servono almeno 3 simboli uguali di fila dal primo rullo.
+          </p>
         </div>
       )}
 
-      {tab === 'numeri' && (
-        <div className="panel">
-          <table className="stats-table">
-            <thead><tr><th>Gioco</th><th>Pagamento</th></tr></thead>
-            <tbody>
-              <tr>
-                <td><Icon name="keno" size={16} /> Keno</td>
-                <td>5/5 ×300 · 8/8 ×5.000 · 10/10 ×25.000 (premi anche parziali)</td>
-              </tr>
-              <tr>
-                <td><Icon name="plinko" size={16} /> Plinko</td>
-                <td>Bordi: 8 righe fino a ×29 · 12 righe ×170 · 16 righe ×1.000 (rischio alto)</td>
-              </tr>
-              <tr>
-                <td><CoinFace side="T" /> <CoinFace side="C" /> Testa o Croce</td>
-                <td>Indovini: ×2 · incassa o raddoppia la serie</td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="muted small">
-            <Icon name="gem" size={14} /> Nel Plinko le caselle centrali pagano meno della puntata:
-            i premi grossi stanno ai bordi.
-          </p>
+      {tab === 'temi' && (
+        <div className="themes-grid">
+          {THEMES.map((t) => {
+            const unlocked = vipLevel >= t.need;
+            const active = state.theme === t.id;
+            return (
+              <button key={t.id} type="button" disabled={!unlocked}
+                className={`theme-card ${active ? 'theme-on' : ''} ${unlocked ? '' : 'theme-locked'}`}
+                aria-pressed={active}
+                onClick={() => { apply((d) => { d.theme = t.id; }); props.toast(`Tema ${t.name} attivo!`); }}>
+                <span className="theme-dots" aria-hidden="true">
+                  {t.dots.map((c) => <i key={c} style={{ background: c }} />)}
+                </span>
+                <strong>{t.name}</strong>
+                <span className="muted small">
+                  {active ? '✓ Attivo' : unlocked ? 'Tocca per usare' : `🔒 VIP livello ${t.need}`}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </section>
@@ -1026,6 +1456,8 @@ function Profilo(props: GameProps & {
   username: string;
   setUsername: (n: string) => void;
   user: User | null;
+  cloudStatus: CloudStatus;
+  onRetrySync: () => void;
   onOpenAuth: () => void;
   onLogout: () => void;
 }) {
@@ -1042,8 +1474,8 @@ function Profilo(props: GameProps & {
 
   return (
     <section className="game">
-      <div className="game-head">
-        <h2><Icon name="profile" size={24} /> PROFILO</h2>
+      <h2 className="page-title logo-text">PROFILO</h2>
+      <div className="game-head game-head-flat">
         <p>
           <Icon name="crown" size={15} /> VIP {vip.name} livello {vip.level} · {fmt(state.xp)} XP
           {' · '}totale {fmt(state.balance + state.vault + state.coinPot)} coins
@@ -1060,8 +1492,22 @@ function Profilo(props: GameProps & {
           <>
             <p>
               <Icon name="check" size={16} /> Account collegato: <strong>{user.email}</strong><br />
-              <span className="muted small">I progressi si salvano online e li ritrovi su ogni dispositivo.</span>
+              {props.cloudStatus.kind === 'ok' ? (
+                <span className="muted small">Online: collegato — i progressi si salvano online e li ritrovi su ogni dispositivo.</span>
+              ) : props.cloudStatus.kind === 'local' ? (
+                <span className="muted small">
+                  Salvataggio online non attivo: {props.cloudStatus.reason}. I progressi restano
+                  salvati su questo dispositivo e la sincronizzazione riprova al prossimo accesso.
+                </span>
+              ) : (
+                <span className="muted small">Online: collegamento in corso…</span>
+              )}
             </p>
+            {props.cloudStatus.kind === 'local' && (
+              <button type="button" className="btn btn-main btn-block" onClick={props.onRetrySync}>
+                RIPROVA SALVATAGGIO ONLINE
+              </button>
+            )}
             <button type="button" className="btn btn-ghost btn-block" onClick={props.onLogout}>
               Esci dall'account
             </button>
@@ -1070,7 +1516,7 @@ function Profilo(props: GameProps & {
           <>
             <p>
               <strong>Modalità ospite</strong> — progressi salvati solo su questo dispositivo.
-              Accedi o registrati per salvarli online.
+              Online: collegato, accedi o registrati per salvarli online.
             </p>
             <button type="button" className="btn btn-main btn-block" onClick={props.onOpenAuth}>
               ACCEDI / REGISTRATI
@@ -1078,8 +1524,10 @@ function Profilo(props: GameProps & {
           </>
         ) : (
           <p>
-            <Icon name="lock" size={15} /> <strong>Modalità ospite</strong> — progressi salvati su
-            questo dispositivo. L'account online non è ancora attivo su questa versione.
+            <strong>Modalità ospite</strong> — progressi salvati su questo dispositivo.{' '}
+            {supabaseMisconfigured
+              ? `Online: configurazione da correggere. ${supabaseConfigProblem ?? ''}`
+              : 'Online: non configurato su questa versione.'}
           </p>
         )}
       </div>
@@ -1089,7 +1537,7 @@ function Profilo(props: GameProps & {
           <h3><Icon name="trophy" size={18} /> Classifica</h3>
           <ol className="leaderboard">
             {board.map((row, i) => (
-              <li key={i}><span>{i + 1}. {row.username}</span><strong>{fmt(row.total_coins)}</strong></li>
+              <li key={i}><span>{['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} {row.username}</span><strong>{fmt(row.total_coins)}</strong></li>
             ))}
           </ol>
         </div>
