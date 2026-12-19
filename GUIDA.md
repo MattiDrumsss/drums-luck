@@ -22,6 +22,32 @@ Tempo totale: circa 20–30 minuti la prima volta. Fallo da computer se puoi,
 
 ---
 
+## AGGIORNARE il sito già online (nuova grafica / nuovi file)
+
+Se hai già il sito online e ricevi lo zip
+**`drums-luck-aggiornamento-grafica.zip`** con **solo i file da sostituire**:
+
+1. **Estrai lo zip** sul computer. Dentro trovi i file già nelle loro
+   cartelle (es. `src/App.tsx`, `src/styles.css`, `src/art.tsx` nuovo).
+2. Apri il tuo repository su **GitHub** → **Add file** → **Upload files**.
+3. **Trascina i file estratti** (con le loro cartelle) nella pagina di
+   caricamento: GitHub li mette nelle **stesse cartelle** del repo e, per
+   quelli che esistono già, ti chiede conferma: conferma la
+   **sostituzione** (i file vecchi vengono rimpiazzati, gli altri restano).
+   - Se trascinando le cartelle non funziona: apri la cartella `src` del
+     repo su GitHub e trascina lì dentro i file `src/...` uno a uno,
+     confermando ogni sostituzione.
+4. In fondo alla pagina clicca **Commit changes**.
+5. **Vercel ripubblica da solo** in circa un minuto: non devi toccare
+   niente. Poi ricarica il sito sul telefono (se vedi ancora la vecchia
+   grafica, chiudi e riapri la scheda, o ricarica due volte).
+
+La nuova versione ha la **pagina iniziale di login**: ACCEDI, REGISTRATI o
+GIOCA COME OSPITE subito all'apertura. Saldo e progressi ospite salvati sul
+telefono restano; se eri già registrato, accedi con la stessa email.
+
+---
+
 ## PARTE 1 — GitHub (i file del progetto)
 
 ### 1.1 Crea l'account GitHub (gratis)
@@ -92,10 +118,11 @@ Un "repository" (repo) è la cartella online del progetto.
    l'anteprima: il tuo sito è online a un indirizzo tipo
    **`https://drums-luck.vercel.app`** (il nome esatto te lo mostra Vercel)
 
-🎉 **A questo punto il gioco già funziona**: aprilo dal telefono, entra nel
-casinò e gioca. Sei in **modalità ospite**: i progressi si salvano sul
-dispositivo che stai usando. La parte 3 serve per avere account e
-salvataggi online su tutti i dispositivi.
+🎉 **A questo punto il gioco già funziona**: aprilo dal telefono e arrivi
+subito alla **pagina iniziale di accesso**: tocca **GIOCA COME OSPITE** e
+sei dentro (progressi salvati sul dispositivo che stai usando). La parte 3
+serve per attivare **ACCEDI / REGISTRATI** sulla stessa pagina iniziale,
+con salvataggi online su tutti i dispositivi.
 
 > Ogni volta che aggiornerai i file su GitHub, Vercel ripubblica il sito da
 > solo in automatico. Non devi rifare niente.
@@ -158,14 +185,19 @@ pubblica mostra solo nome giocatore e totale coins, nient'altro.
 
 ### 3.4 Copia le due chiavi
 
-1. Menu a sinistra in basso → **Project Settings** (icona ingranaggio) → **API**
+1. Menu a sinistra in basso → **Project Settings** (icona ingranaggio) → **API Keys**
+   (oppure bottone **Connect** in alto nel progetto: mostra URL e chiave pronti)
 2. Ti servono due valori:
    - **Project URL** (tipo `https://abcdefgh.supabase.co`)
-   - **anon public** key (una lunga stringa che inizia con `eyJ…`)
-3. ⚠️ La chiave **anon public è fatta per stare nel sito**: è pubblica e
+   - **Publishable key** (inizia con `sb_publishable_…`), nella scheda
+     **Publishable and secret API keys**
+3. ⚠️ Nei progetti nuovi Supabase **non c'è più la vecchia chiave "anon"**:
+   la **publishable key è la sua sostituta** e va messa esattamente dove
+   questa guida dice "anon". È fatta per stare nel sito: è pubblica e
    sicura, perché la protezione vera la fanno le regole del punto 3.2.
-   La chiave **`service_role` invece NON va mai** messa nel sito, su GitHub
-   o mandata a qualcuno: quella apre tutto. A te non serve, ignorala.
+   La chiave **secret** (`sb_secret_…`, vecchia `service_role`) invece
+   **NON va mai** messa nel sito, su GitHub o mandata a qualcuno: quella
+   apre tutto. A te non serve, ignorala.
 
 ### 3.5 Collega le chiavi a Vercel
 
@@ -177,8 +209,14 @@ pubblica mostra solo nome giocatore e totale coins, nient'altro.
    - Clicca **Save**
 4. Aggiungi la seconda:
    - **Key**: `VITE_SUPABASE_ANON_KEY`
-   - **Value**: la anon public key
+   - **Value**: la publishable key (`sb_publishable_…`)
    - Clicca **Save**
+
+   ⚠️ Se Vercel si lamenta del prefisso `VITE_` ("remove the public
+   framework prefix…"), è perché la variabile è impostata come **Secret**:
+   cambia il tipo/visibilità in **Config** (o togli la spunta "Sensitive").
+   Il nome deve restare con `VITE_` davanti, e va bene così: URL e
+   publishable key sono pubblici per natura.
 5. Ora ripubblica il sito con le nuove impostazioni:
    **Deployments** (in alto) → sul deploy più recente clicca i **tre puntini**
    → **Redeploy** → conferma **Redeploy**
@@ -186,14 +224,15 @@ pubblica mostra solo nome giocatore e totale coins, nient'altro.
 
 ### 3.6 Verifica finale
 
-1. Apri il tuo link Vercel dal telefono
-2. Entra nel casinò → in basso tocca **Profilo**
-3. Inserisci email e password e tocca **REGISTRATI**
-4. Gioca una partita, poi **ricarica la pagina**: saldo e progressi restano
-5. Prova da un altro dispositivo (o dal computer): stesso link, Profilo →
-   **ACCEDI** con la stessa email: ritrovi saldo e progressi ☁️
+1. Apri il tuo link Vercel dal telefono: arrivi alla **pagina iniziale di
+   accesso** (ACCEDI / REGISTRATI / GIOCA COME OSPITE)
+2. Tocca **REGISTRATI**, metti username, email e password e conferma
+3. Gioca una partita, poi **ricarica la pagina**: entri diretto, saldo e
+   progressi restano
+4. Prova da un altro dispositivo (o dal computer): stesso link, pagina
+   iniziale → **ACCEDI** con la stessa email: ritrovi saldo e progressi
 
-Se al punto 3 vedi ancora "Modalità ospite" senza i campi email/password,
+Se sulla pagina iniziale vedi solo "GIOCA COME OSPITE" senza i campi email/password,
 le variabili del punto 3.5 non sono state lette: ricontrolla i nomi
 (devono essere **esattamente** `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`)
 e rifai il Redeploy.

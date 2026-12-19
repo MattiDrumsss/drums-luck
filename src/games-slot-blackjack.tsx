@@ -1,20 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameProps } from './common';
-import { BetBar, ChipRow, GameHeader, placeBet, randInt, settle, shuffled, sleep } from './common';
+import { BetBar, ChipRow, GameHeader, placeBet, settle, shuffled, sleep } from './common';
+import { Bulbs, Icon, SlotSymbol } from './art';
 import { fmt } from './state';
 
 /* ================= SLOT ================= */
 
 const SYMBOLS = [
-  { id: 'cherry', icon: '🍒', weight: 22, pay: { 3: 2, 4: 5, 5: 12 } },
-  { id: 'lemon', icon: '🍋', weight: 20, pay: { 3: 2, 4: 6, 5: 15 } },
-  { id: 'bell', icon: '🔔', weight: 16, pay: { 3: 3, 4: 8, 5: 20 } },
-  { id: 'star', icon: '⭐', weight: 14, pay: { 3: 4, 4: 12, 5: 30 } },
-  { id: 'gem', icon: '💎', weight: 10, pay: { 3: 6, 4: 20, 5: 60 } },
-  { id: 'crown', icon: '👑', weight: 7, pay: { 3: 10, 4: 40, 5: 150 } },
-  { id: 'seven', icon: '7️⃣', weight: 5, pay: { 3: 15, 4: 75, 5: 300 } },
-  { id: 'wild', icon: '🃏', weight: 4, pay: { 3: 20, 4: 100, 5: 500 } },
-  { id: 'scatter', icon: '🎁', weight: 2, pay: { 3: 0, 4: 0, 5: 0 } },
+  { id: 'cherry', weight: 22, pay: { 3: 2, 4: 5, 5: 12 } },
+  { id: 'lemon', weight: 20, pay: { 3: 2, 4: 6, 5: 15 } },
+  { id: 'bell', weight: 16, pay: { 3: 3, 4: 8, 5: 20 } },
+  { id: 'star', weight: 14, pay: { 3: 4, 4: 12, 5: 30 } },
+  { id: 'gem', weight: 10, pay: { 3: 6, 4: 20, 5: 60 } },
+  { id: 'crown', weight: 7, pay: { 3: 10, 4: 40, 5: 150 } },
+  { id: 'seven', weight: 5, pay: { 3: 15, 4: 75, 5: 300 } },
+  { id: 'wild', weight: 4, pay: { 3: 20, 4: 100, 5: 500 } },
+  { id: 'scatter', weight: 2, pay: { 3: 0, 4: 0, 5: 0 } },
 ] as const;
 
 type SymId = (typeof SYMBOLS)[number]['id'];
@@ -109,8 +110,8 @@ export function SlotGame(props: GameProps) {
     settle(props, 'slot', 'Slot', wager, payout,
       jackpotHit ? `JACKPOT ${fmt(jackpotWin)}!` : payout > 0 ? `Vincita ${fmt(payout)}` : 'Nessuna linea');
 
-    if (jackpotHit) setMsg(`🎉 JACKPOT! Hai vinto ${fmt(jackpotWin)} coins!`);
-    else if (scatters >= 3) setMsg(`🎁 ${scatters} Scatter: +${scatters * 3} giri gratis ×2! Vincita ${fmt(payout)}`);
+    if (jackpotHit) setMsg(`JACKPOT! Hai vinto ${fmt(jackpotWin)} coins!`);
+    else if (scatters >= 3) setMsg(`${scatters} Scatter: +${scatters * 3} giri gratis ×2! Vincita ${fmt(payout)}`);
     else if (payout > 0) setMsg(`Hai vinto ${fmt(payout)} coins!`);
     else setMsg('Niente questa volta. Riprova!');
     if (payout > 0) { props.playTone(880, 0.2, 'triangle'); props.playTone(1320, 0.3, 'triangle', 0.12); }
@@ -129,23 +130,41 @@ export function SlotGame(props: GameProps) {
 
   return (
     <section className="game">
-      <GameHeader title="🎰 SLOT MACHINE" sub="5 rulli · Wild 🃏 · Scatter 🎁 = giri gratis ×2" />
-      <div className="jackpot-banner">JACKPOT PROGRESSIVO <strong>{fmt(props.state.jackpot)}</strong></div>
+      <GameHeader title="SLOT MACHINE" sub="5 rulli · Wild sostituisce · Scatter = giri gratis ×2" />
+      <div className="jackpot-banner">
+        <Icon name="crown" size={18} />
+        <span>JACKPOT PROGRESSIVO</span>
+        <strong>{fmt(props.state.jackpot)}</strong>
+      </div>
       <div className={`slot-cabinet ${spinning ? 'spinning' : ''}`}>
+        <div className="slot-marquee">
+          <Bulbs count={11} />
+          <span>DRUMS LUCK</span>
+        </div>
         <div className="slot-grid">
           {grid.map((col, c) => (
             <div className="slot-col" key={c}>
               {col.map((id, r) => (
                 <div key={r} className={`slot-cell ${winCells.has(`${c}-${r}`) ? 'slot-win' : ''}`}>
-                  {symById(id).icon}
+                  <SlotSymbol id={id} />
                 </div>
               ))}
             </div>
           ))}
         </div>
+        <button type="button" aria-label="Tira la leva per girare"
+          className={`slot-lever ${spinning ? 'lever-pulled' : ''}`}
+          disabled={spinning} onClick={() => void spinOnce()}>
+          <span aria-hidden />
+        </button>
+        {props.state.freeSpins > 0 && (
+          <p className="free-spins">
+            <Icon name="gift" size={15} />
+            Giri gratis ×2 rimasti: {props.state.freeSpins}
+          </p>
+        )}
       </div>
       <p className="game-msg">{msg}</p>
-      {props.state.freeSpins > 0 && <p className="free-spins">🎁 Giri gratis ×2 rimasti: {props.state.freeSpins}</p>}
       <ChipRow value={bet} onChange={setBet} disabled={spinning} />
       <BetBar bet={bet} setBet={setBet} disabled={spinning} />
       <div className="action-row">
@@ -185,12 +204,31 @@ function handValue(cards: Card[]): { total: number; soft: boolean } {
 }
 
 function PlayingCard({ card, hidden, small }: { card?: Card; hidden?: boolean; small?: boolean }) {
-  if (hidden || !card) return <div className={`pcard pcard-back ${small ? 'pcard-small' : ''}`}>🂠</div>;
+  if (hidden || !card) {
+    return <div className={`pcard pcard-back ${small ? 'pcard-small' : ''}`} aria-label="Carta coperta" />;
+  }
   const red = card.suit === '♥' || card.suit === '♦';
+  const face = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
+  const ace = card.rank === 'A';
   return (
-    <div className={`pcard ${red ? 'pcard-red' : ''} ${small ? 'pcard-small' : ''}`}>
-      <span className="pcard-rank">{card.rank}</span>
-      <span className="pcard-suit">{card.suit}</span>
+    <div className={`pcard ${red ? 'pcard-red' : ''} ${small ? 'pcard-small' : ''}`}
+      aria-label={`${card.rank} di ${card.suit}`}>
+      <span className="pcard-corner">
+        <span>{card.rank}</span>
+        <span>{card.suit}</span>
+      </span>
+      <span className={`pcard-center ${face ? 'pcard-face' : ''} ${ace ? 'pcard-ace' : ''}`}>
+        {face ? card.rank : card.suit}
+        {face && (
+          <span className="pcard-face-suit"
+            style={{ display: 'block', fontSize: '0.42em', lineHeight: 1 }}>{card.suit}</span>
+        )}
+      </span>
+      <span className="pcard-corner pcard-corner-flip"
+        style={{ top: 'auto', left: 'auto', right: 4, bottom: 4, transform: 'rotate(180deg)' }}>
+        <span>{card.rank}</span>
+        <span>{card.suit}</span>
+      </span>
     </div>
   );
 }
@@ -348,7 +386,7 @@ export function BlackjackGame(props: GameProps) {
 
   return (
     <section className="game">
-      <GameHeader title="🃏 BLACKJACK" sub="Contro il bot · naturale paga 3:2 · oppure 1v1 stesso telefono" />
+      <GameHeader title="BLACKJACK" sub="Contro il bot · naturale paga 3:2 · oppure 1v1 stesso telefono" />
       <div className="seg-row">
         <button type="button" className={`seg ${mode === 'bot' ? 'seg-on' : ''}`}
           onClick={() => setMode('bot')}>Contro il bot</button>
@@ -358,34 +396,45 @@ export function BlackjackGame(props: GameProps) {
       {mode === 'duo' ? <BlackjackDuo props={props} /> : (
         <>
           <div className="bj-table">
+            <div className="bj-chip-pile"
+              aria-label={`Puntata sul tavolo: ${fmt(handBets[0] + handBets[1] || bet)}`}>
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="bj-label">{fmt(handBets[0] + handBets[1] || bet)}</span>
+            </div>
             <div className="bj-side">
-              <span className="bj-label">Banco{dealer.length ? ` · ${dealerTotal}` : ''}</span>
+              <span className="bj-label">
+                <Icon name="crown" size={14} />
+                Banco{dealer.length ? ` · ${dealerTotal}` : ''}
+              </span>
               <div className="card-row">
                 {dealerShown.map((c, i) => (
                   <PlayingCard key={i} card={c} hidden={phase === 'player' && i === 1} />
                 ))}
-                {dealer.length === 0 && <span className="bj-empty">—</span>}
+                {dealer.length === 0 && (
+                  <span className="bj-empty"><Icon name="cards" size={26} /></span>
+                )}
               </div>
-            </div>
-            <div className="bj-chip-pile" aria-hidden>
-              {(handBets[0] + handBets[1]) > 0 && (
-                <span className="pile-chip">{fmt(handBets[0] + handBets[1])}</span>
-              )}
             </div>
             <div className="bj-side">
               <span className="bj-label">
+                <Icon name="profile" size={14} />
                 Tu{player.length ? ` · ${handValue(player).total}` : ''}
                 {split ? `  |  Mano 2 · ${handValue(split).total}` : ''}
+                {split && phase === 'player' ? ` · gioca la mano ${activeHand + 1}` : ''}
               </span>
               <div className="card-row">
                 {player.map((c, i) => <PlayingCard key={i} card={c} />)}
                 {split && <span className="bj-divider" />}
                 {split?.map((c, i) => <PlayingCard key={`s${i}`} card={c} />)}
-                {player.length === 0 && <span className="bj-empty">—</span>}
+                {player.length === 0 && (
+                  <span className="bj-empty"><Icon name="cards" size={26} /></span>
+                )}
               </div>
             </div>
           </div>
-          <p className="game-msg">{msg}</p>
+          <p className="bj-result">{msg}</p>
           {(phase === 'bet' || phase === 'done') && (
             <>
               <ChipRow value={bet} onChange={setBet} chips={[10, 25, 50, 100, 250, 500, 1000]} />
@@ -410,11 +459,15 @@ export function BlackjackGame(props: GameProps) {
             <div className="action-row">
               {confirmEnd ? (
                 <>
-                  <button type="button" className="btn btn-ghost" onClick={() => setConfirmEnd(false)}>↩ CONTINUA</button>
-                  <button type="button" className="btn btn-danger" onClick={endGame}>🏁 SÌ, FINISCI</button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setConfirmEnd(false)}>CONTINUA</button>
+                  <button type="button" className="btn btn-danger" onClick={endGame}>
+                    <Icon name="check" size={16} /> SÌ, FINISCI
+                  </button>
                 </>
               ) : (
-                <button type="button" className="btn btn-ghost" onClick={endGame}>🏁 FINE PARTITA</button>
+                <button type="button" className="btn btn-ghost" onClick={endGame}>
+                  <Icon name="flame" size={16} /> FINE PARTITA
+                </button>
               )}
             </div>
           )}
@@ -517,9 +570,14 @@ function BlackjackDuo({ props }: { props: GameProps }) {
   return (
     <div className="duo">
       <div className="duo-score">
-        <span>{names[0]} · {fmt(stacks[0])} chips · {score[0]} vittorie{bank === 0 ? ' · BANCO' : ''}</span>
-        <span>{names[1]} · {fmt(stacks[1])} chips · {score[1]} vittorie{bank === 1 ? ' · BANCO' : ''}</span>
+        <span>
+          <Icon name="profile" size={14} /> {names[0]} · {fmt(stacks[0])} chips · {score[0]} vittorie{bank === 0 ? ' · BANCO' : ''}
+        </span>
+        <span>
+          <Icon name="profile" size={14} /> {names[1]} · {fmt(stacks[1])} chips · {score[1]} vittorie{bank === 1 ? ' · BANCO' : ''}
+        </span>
       </div>
+      <p className="bj-result">{msg}</p>
       {step === 'setup' && (
         <>
           <div className="name-row">
@@ -536,26 +594,37 @@ function BlackjackDuo({ props }: { props: GameProps }) {
       )}
       {step === 'pass' && (
         <div className="pass-screen">
-          <p>📱 Passa il telefono a <strong>{names[turn]}</strong></p>
+          <Icon name="cards" size={44} />
+          <p>Passa il telefono a <strong>{names[turn]}</strong></p>
           <p className="muted">Le carte dell'altro restano coperte.</p>
           <button type="button" className="btn btn-main" onClick={() => setStep('peek')}>
-            Sono {names[turn]}: mostra le mie carte
+            <Icon name="profile" size={16} /> Sono {names[turn]}: mostra le mie carte
           </button>
         </div>
       )}
       {(step === 'peek' || step === 'play') && (
         <>
           <div className="bj-table">
+            <div className="bj-chip-pile" aria-label={`Puntata sul tavolo: ${fmt(bet)}`}>
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="bj-label">{fmt(bet)}</span>
+            </div>
             <div className="bj-side">
-              <span className="bj-label">{names[turn]} · {handValue(hands[turn]).total}</span>
+              <span className="bj-label">
+                <Icon name="lock" size={14} /> Avversario · coperto
+              </span>
               <div className="card-row">
-                {hands[turn].map((c, i) => <PlayingCard key={i} card={c} />)}
+                {hands[turn === 0 ? 1 : 0].map((_, i) => <PlayingCard key={i} hidden />)}
               </div>
             </div>
             <div className="bj-side">
-              <span className="bj-label">Avversario · coperto</span>
+              <span className="bj-label">
+                <Icon name="profile" size={14} /> {names[turn]} · {handValue(hands[turn]).total}
+              </span>
               <div className="card-row">
-                {hands[turn === 0 ? 1 : 0].map((_, i) => <PlayingCard key={i} hidden />)}
+                {hands[turn].map((c, i) => <PlayingCard key={i} card={c} />)}
               </div>
             </div>
           </div>
@@ -567,16 +636,25 @@ function BlackjackDuo({ props }: { props: GameProps }) {
       )}
       {step === 'showdown' && (
         <div className="pass-screen">
-          <p>👀 Pronti a guardare insieme?</p>
+          <Icon name="trophy" size={44} />
+          <p>Pronti a guardare insieme?</p>
           <button type="button" className="btn btn-main" onClick={showdown}>SHOWDOWN</button>
         </div>
       )}
       {step === 'done' && (
         <>
           <div className="bj-table">
+            <div className="bj-chip-pile" aria-label={`Puntata sul tavolo: ${fmt(bet)}`}>
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="pile-chip" aria-hidden />
+              <span className="bj-label">{fmt(bet)}</span>
+            </div>
             {[0, 1].map((i) => (
               <div className="bj-side" key={i}>
-                <span className="bj-label">{names[i as 0 | 1]} · {handValue(hands[i as 0 | 1]).total}</span>
+                <span className="bj-label">
+                  <Icon name="profile" size={14} /> {names[i as 0 | 1]} · {handValue(hands[i as 0 | 1]).total}
+                </span>
                 <div className="card-row">
                   {hands[i as 0 | 1].map((c, j) => <PlayingCard key={j} card={c} />)}
                 </div>
@@ -589,9 +667,6 @@ function BlackjackDuo({ props }: { props: GameProps }) {
           </div>
         </>
       )}
-      <p className="game-msg">{msg}</p>
     </div>
   );
 }
-
-export { randInt };

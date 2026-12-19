@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { Icon } from './art';
 import type { GameProps } from './common';
 import { ChipRow, GameHeader, placeBet, randInt, settle, shuffled, sleep } from './common';
 import { fmt } from './state';
@@ -12,9 +13,9 @@ const colorOf = (n: number) => (n === 0 ? 'green' : REDS.has(n) ? 'red' : 'black
 type BetKind = 'red' | 'black' | 'even' | 'odd' | 'low' | 'high'
   | 'dozen1' | 'dozen2' | 'dozen3' | 'col1' | 'col2' | 'col3' | 'single';
 
-const BET_LABELS: Array<{ kind: BetKind; label: string; pay: number }> = [
-  { kind: 'red', label: '🔴 Rosso', pay: 2 },
-  { kind: 'black', label: '⚫ Nero', pay: 2 },
+const BET_LABELS: Array<{ kind: BetKind; label: string; pay: number; cls?: string }> = [
+  { kind: 'red', label: 'Rosso', pay: 2, cls: 'bet-red' },
+  { kind: 'black', label: 'Nero', pay: 2, cls: 'bet-black' },
   { kind: 'even', label: 'Pari', pay: 2 },
   { kind: 'odd', label: 'Dispari', pay: 2 },
   { kind: 'low', label: '1–18', pay: 2 },
@@ -25,7 +26,7 @@ const BET_LABELS: Array<{ kind: BetKind; label: string; pay: number }> = [
   { kind: 'col1', label: 'Colonna 1', pay: 3 },
   { kind: 'col2', label: 'Colonna 2', pay: 3 },
   { kind: 'col3', label: 'Colonna 3', pay: 3 },
-  { kind: 'single', label: 'Numero secco ×35', pay: 36 },
+  { kind: 'single', label: 'Numero secco ×35', pay: 36, cls: 'bet-green bet-wide' },
 ];
 
 function betWins(kind: BetKind, n: number, single: number): boolean {
@@ -78,7 +79,7 @@ export function RouletteGame(props: GameProps) {
     settle(props, 'roulette', 'Roulette', bet, payout,
       `${n} ${colorOf(n) === 'red' ? 'rosso' : colorOf(n) === 'black' ? 'nero' : 'verde'} · ${meta.label}`);
     setMsg(won
-      ? `🎉 Uscito ${n}! Vinci ${fmt(payout)} coins!`
+      ? `Uscito ${n}! Vinci ${fmt(payout)} coins!`
       : `Uscito ${n} ${colorOf(n) === 'red' ? 'rosso' : colorOf(n) === 'black' ? 'nero' : 'verde'}. Niente questa volta.`);
     if (won) props.playTone(1046, 0.3, 'triangle');
     setSpinning(false);
@@ -86,9 +87,9 @@ export function RouletteGame(props: GameProps) {
 
   return (
     <section className="game">
-      <GameHeader title="🎡 ROULETTE" sub="Europea, 37 caselle · numero secco paga ×35" />
-      <div className="wheel-wrap">
-        <div className="wheel-pointer">▼</div>
+      <GameHeader title="ROULETTE" sub="Europea, 37 caselle · numero secco paga ×35" />
+      <div className={`wheel-wrap ${spinning ? 'wheel-spinning' : ''}`}>
+        <div className="wheel-pointer" aria-hidden />
         <div className="wheel" style={{ transform: `rotate(${rotation}deg)` }}>
           {WHEEL.map((n, i) => (
             <span key={n} className={`wheel-num wn-${colorOf(n)}`}
@@ -96,28 +97,33 @@ export function RouletteGame(props: GameProps) {
               {n}
             </span>
           ))}
-          <div className="wheel-center">{result !== null ? result : '🎡'}</div>
+        </div>
+        {(spinning || result !== null) && <div className="wheel-ball" aria-hidden />}
+        <div className={`wheel-center ${result !== null ? `wn-${colorOf(result)}` : ''}`}>
+          {result !== null ? result : <Icon name="roulette" size={30} />}
         </div>
       </div>
       <p className="game-msg">{msg}</p>
       <div className="bet-grid">
         {BET_LABELS.map((b) => (
-          <button key={b.kind} type="button" disabled={spinning}
-            className={`bet-cell ${kind === b.kind ? 'bet-on' : ''}`}
+          <button key={b.kind} type="button" disabled={spinning} aria-pressed={kind === b.kind}
+            className={`bet-cell ${b.cls ?? ''} ${kind === b.kind ? 'bet-on' : ''}`}
             onClick={() => setKind(b.kind)}>{b.label}</button>
         ))}
       </div>
       {kind === 'single' && (
         <div className="single-row">
           <span>Numero:</span>
-          <button type="button" className="mini-btn" onClick={() => setSingle((s) => (s + 36) % 37)}>−</button>
+          <button type="button" className="seg" aria-label="Numero precedente"
+            onClick={() => setSingle((s) => (s + 36) % 37)}>−</button>
           <strong className={`single-num sn-${colorOf(single)}`}>{single}</strong>
-          <button type="button" className="mini-btn" onClick={() => setSingle((s) => (s + 1) % 37)}>+</button>
+          <button type="button" className="seg" aria-label="Numero successivo"
+            onClick={() => setSingle((s) => (s + 1) % 37)}>+</button>
         </div>
       )}
       <ChipRow value={bet} onChange={setBet} disabled={spinning} />
       <button type="button" className="btn btn-main btn-block" disabled={spinning} onClick={() => void spin()}>
-        GIRA · {fmt(bet)}
+        <Icon name="roulette" size={18} /> GIRA · {fmt(bet)}
       </button>
     </section>
   );
@@ -143,6 +149,8 @@ function countLines(card: number[][], drawn: Set<number>): number {
   if ([0, 1, 2, 3, 4].every((i) => marked(i, 4 - i))) lines++;
   return lines;
 }
+
+const ballCls = (n: number) => `ball ball-${'bingo'[Math.floor((n - 1) / 15)]}`;
 
 export function BingoGame(props: GameProps) {
   const [bet, setBet] = useState(50);
@@ -171,10 +179,10 @@ export function BingoGame(props: GameProps) {
     let payout = 0;
     let label = 'Nessuna linea';
     if (full) { payout = bet * 200; label = 'BINGO! ×200'; }
-    else if (lines >= 2) { payout = bet * 20; label = `Doppia linea ×20`; }
+    else if (lines >= 2) { payout = bet * 20; label = 'Doppia linea ×20'; }
     else if (lines === 1) { payout = bet * 5; label = 'Linea ×5'; }
     settle(props, 'bingo', 'Bingo', bet, payout, label);
-    setMsg(payout > 0 ? `🎉 ${label} Vinci ${fmt(payout)} coins!` : 'Nessuna linea questa volta. Nuova cartella?');
+    setMsg(payout > 0 ? `${label} Vinci ${fmt(payout)} coins!` : 'Nessuna linea questa volta. Nuova cartella?');
     setPlaying(false);
     setAuto(false);
   };
@@ -209,24 +217,31 @@ export function BingoGame(props: GameProps) {
 
   const drawnSet = new Set(drawn);
   const lines = countLines(card, drawnSet);
+  const lastBall = drawn.length > 0 ? drawn[drawn.length - 1] : null;
+  const recentBalls = drawn.slice(-10, -1).reverse();
 
   return (
     <section className="game">
-      <GameHeader title="🎱 BINGO" sub="Cartella 5×5 · 32 palline · linea ×5 · doppia ×20 · BINGO ×200" />
-      <div className="bingo-head">
+      <GameHeader title="BINGO" sub="Cartella 5×5 · 32 palline · linea ×5 · doppia ×20 · BINGO ×200" />
+      <div className="bingo-head" aria-hidden>
         {['B', 'I', 'N', 'G', 'O'].map((l) => <span key={l}>{l}</span>)}
       </div>
       <div className="bingo-grid">
         {card.flatMap((row, r) => row.map((n, c) => (
           <div key={`${r}-${c}`}
             className={`bingo-cell ${n === 0 ? 'bingo-free' : drawnSet.has(n) ? 'bingo-hit' : ''}`}>
-            {n === 0 ? '★' : n}
+            {n === 0 ? <Icon name="star" size={20} /> : n}
           </div>
         )))}
       </div>
       <div className="drawn-row">
-        {drawn.slice(-10).map((n, i) => (
-          <span key={`${n}-${i}`} className="ball">{n}</span>
+        {lastBall !== null && (
+          <span className={`${ballCls(lastBall)} ball-last`} aria-label={`Ultima pallina ${lastBall}`}>
+            {lastBall}
+          </span>
+        )}
+        {recentBalls.map((n) => (
+          <span key={n} className={ballCls(n)}>{n}</span>
         ))}
         {drawn.length === 0 && <span className="muted">Nessuna pallina estratta</span>}
       </div>
@@ -235,13 +250,15 @@ export function BingoGame(props: GameProps) {
         <>
           <ChipRow value={bet} onChange={setBet} />
           <button type="button" className="btn btn-main btn-block" onClick={start}>
-            NUOVA CARTELLA · {fmt(bet)}
+            <Icon name="bingo" size={18} /> NUOVA CARTELLA · {fmt(bet)}
           </button>
         </>
       ) : (
         <div className="action-row">
-          <button type="button" className="btn btn-main" onClick={() => void drawOne()}>ESTRAI PALLINA</button>
-          <button type="button" className={`btn btn-ghost ${auto ? 'btn-on' : ''}`}
+          <button type="button" className="btn btn-main" onClick={() => void drawOne()}>
+            <Icon name="bingo" size={18} /> ESTRAI PALLINA
+          </button>
+          <button type="button" className={`btn btn-ghost ${auto ? 'btn-on' : ''}`} aria-pressed={auto}
             onClick={() => {
               const next = !auto;
               setAuto(next);
@@ -269,7 +286,8 @@ const PIPS: Record<number, number[]> = {
 
 export function Die({ value, small }: { value: number; small?: boolean }) {
   return (
-    <div className={`die ${small ? 'die-small' : ''}`} aria-label={`Dado ${value}`}>
+    <div className={`die ${small ? 'die-small' : ''} ${value === 1 ? 'die-one' : ''}`}
+      aria-label={`Dado ${value}`}>
       {Array.from({ length: 9 }, (_, i) => (
         <span key={i} className={PIPS[value]?.includes(i) ? 'pip' : 'pip pip-off'} />
       ))}
@@ -312,26 +330,26 @@ export function SicBoGame(props: GameProps) {
     }
     settle(props, 'sicbo', 'Sic Bo', bet, payout, `${d.join('+')}=${total} · ${label}`);
     setMsg(triple
-      ? `🎉 TRIPLO di ${d[0]}! Totale ${total}. ${payout ? `Vinci ${fmt(payout)}!` : ''}`
+      ? `TRIPLO di ${d[0]}! Totale ${total}. ${payout ? `Vinci ${fmt(payout)} coins!` : 'La puntata è persa.'}`
       : payout > 0
         ? `${d.join(' + ')} = ${total}. Vinci ${fmt(payout)} coins!`
         : `${d.join(' + ')} = ${total}. Niente questa volta.`);
     props.playTone(payout > 0 ? 1046 : 300, 0.25, 'triangle');
   };
 
-  const bets: Array<{ kind: SicBet; label: string }> = [
+  const bets: Array<{ kind: SicBet; label: string; cls?: string }> = [
     { kind: 'small', label: 'Piccolo 4–10 ×2' },
     { kind: 'big', label: 'Grande 11–17 ×2' },
     { kind: 'even', label: 'Pari ×2' },
     { kind: 'odd', label: 'Dispari ×2' },
     { kind: 'total', label: 'Totale esatto' },
     { kind: 'pair', label: 'Coppia ×11' },
-    { kind: 'triple', label: 'Triplo ×181' },
+    { kind: 'triple', label: 'Triplo ×181', cls: 'bet-wide' },
   ];
 
   return (
     <section className="game">
-      <GameHeader title="🎲 SIC BO" sub="Tre dadi sotto la campana · triplo paga ×181" />
+      <GameHeader title="SIC BO" sub="Tre dadi sotto la campana · triplo paga ×181" />
       <div className="sicbo-stage">
         <div className="sicbo-plate">
           <div className="dice-row">
@@ -348,24 +366,26 @@ export function SicBoGame(props: GameProps) {
       <p className="game-msg">{msg}</p>
       <div className="bet-grid">
         {bets.map((b) => (
-          <button key={b.kind} type="button" disabled={phase === 'shaking'}
-            className={`bet-cell ${kind === b.kind ? 'bet-on' : ''}`}
+          <button key={b.kind} type="button" disabled={phase === 'shaking'} aria-pressed={kind === b.kind}
+            className={`bet-cell ${b.cls ?? ''} ${kind === b.kind ? 'bet-on' : ''}`}
             onClick={() => setKind(b.kind)}>{b.label}</button>
         ))}
       </div>
       {kind === 'total' && (
         <div className="single-row">
           <span>Totale:</span>
-          <button type="button" className="mini-btn" onClick={() => setTotalPick((t) => Math.max(4, t - 1))}>−</button>
+          <button type="button" className="seg" aria-label="Totale precedente"
+            onClick={() => setTotalPick((t) => Math.max(4, t - 1))}>−</button>
           <strong className="single-num">{totalPick}</strong>
-          <button type="button" className="mini-btn" onClick={() => setTotalPick((t) => Math.min(17, t + 1))}>+</button>
+          <button type="button" className="seg" aria-label="Totale successivo"
+            onClick={() => setTotalPick((t) => Math.min(17, t + 1))}>+</button>
           <span className="muted">paga ×{(TOTAL_PAY[totalPick] ?? 7) - 1}</span>
         </div>
       )}
       <ChipRow value={bet} onChange={setBet} disabled={phase === 'shaking'} />
       <button type="button" className="btn btn-main btn-block" disabled={phase === 'shaking'}
         onClick={() => void shake()}>
-        SCUOTI · {fmt(bet)}
+        <Icon name="dice" size={18} /> SCUOTI · {fmt(bet)}
       </button>
     </section>
   );

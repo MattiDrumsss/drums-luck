@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { CoinFace, Icon } from './art';
 import type { GameProps } from './common';
 import { ChipRow, GameHeader, placeBet, randInt, settle, shuffled, sleep } from './common';
 import { fmt } from './state';
@@ -60,7 +61,7 @@ export function KenoGame(props: GameProps) {
     const payout = bet * mult;
     settle(props, 'keno', 'Keno', bet, payout, `${hits}/${picks.length} indovinati`);
     setMsg(payout > 0
-      ? `🎉 ${hits} indovinati su ${picks.length}: vinci ${fmt(payout)} coins (×${mult})!`
+      ? `${hits} indovinati su ${picks.length}: vinci ${fmt(payout)} coins (×${fmt(mult)})!`
       : `${hits} indovinati su ${picks.length}. Niente questa volta.`);
     setPlaying(false);
   };
@@ -70,13 +71,13 @@ export function KenoGame(props: GameProps) {
 
   return (
     <section className="game">
-      <GameHeader title="🔢 KENO" sub="Griglia 1–80 · estrazione di 20 palline · fino a ×25.000" />
+      <GameHeader title="KENO" sub="Griglia 1–80 · estrazione di 20 palline · fino a ×25.000" />
       <div className="keno-grid">
         {Array.from({ length: 80 }, (_, i) => i + 1).map((n) => {
           const picked = picks.includes(n);
           const isDrawn = drawn.includes(n);
           return (
-            <button key={n} type="button" onClick={() => toggle(n)}
+            <button key={n} type="button" onClick={() => toggle(n)} aria-pressed={picked}
               className={`keno-cell ${picked && isDrawn ? 'keno-hit' : picked ? 'keno-pick' : isDrawn ? 'keno-drawn' : ''}`}>
               {n}
             </button>
@@ -89,7 +90,7 @@ export function KenoGame(props: GameProps) {
         <span>Indovinati: <strong>{hits}</strong></span>
         {picks.length > 0 && (
           <span className="muted">
-            Pagamenti: {Object.entries(payTable).map(([h, m]) => `${h}→×${m}`).join(' · ') || '—'}
+            Pagamenti: {Object.entries(payTable).map(([h, m]) => `${h}→×${fmt(m)}`).join(' · ') || '—'}
           </span>
         )}
       </div>
@@ -99,7 +100,7 @@ export function KenoGame(props: GameProps) {
         <button type="button" className="btn btn-ghost" disabled={playing}
           onClick={() => { setPicks([]); setDrawn([]); }}>PULISCI</button>
         <button type="button" className="btn btn-main" disabled={playing} onClick={() => void play()}>
-          GIOCA · {fmt(bet)}
+          <Icon name="keno" size={18} /> GIOCA · {fmt(bet)}
         </button>
       </div>
     </section>
@@ -128,6 +129,8 @@ const PLINKO_TABLES: Record<number, Record<Risk, number[]>> = {
     alto: [1000, 130, 26, 9, 4, 2, 0.2, 0.2, 0.2, 0.2, 0.2, 2, 4, 9, 26, 130, 1000],
   },
 };
+
+const fmtMult = (m: number) => (Number.isInteger(m) ? String(m) : String(m).replace('.', ','));
 
 interface Ball { id: number; path: number[]; step: number; done: boolean }
 
@@ -172,19 +175,20 @@ export function PlinkoGame(props: GameProps) {
       const mult = table[slot];
       const payout = Math.round(bet * mult);
       setLastSlot(slot);
-      settle(props, 'plinko', 'Plinko', bet, payout, `Casella ×${mult}`);
+      settle(props, 'plinko', 'Plinko', bet, payout, `Casella ×${fmtMult(mult)}`);
       setMsg(payout > bet
-        ? `🎉 Casella ×${mult}: vinci ${fmt(payout)} coins!`
-        : `Casella ×${mult}: incassi ${fmt(payout)} coins.`);
+        ? `Casella ×${fmtMult(mult)}: vinci ${fmt(payout)} coins!`
+        : `Casella ×${fmtMult(mult)}: incassi ${fmt(payout)} coins.`);
       setTimeout(() => setBalls((bs) => bs.filter((b) => b.id !== id)), 1200);
     }, 150 * rows + 200);
   };
 
   const pegRows = useMemo(() => Array.from({ length: rows }, (_, r) => r), [rows]);
+  const falling = balls.length > 0;
 
   return (
     <section className="game">
-      <GameHeader title="🔻 PLINKO" sub="Pallina tra i pioli · bordi fino a ×1.000" />
+      <GameHeader title="PLINKO" sub="Pallina tra i pioli · bordi fino a ×1.000" />
       <div className="plinko-board" style={{ ['--rows' as string]: rows }}>
         {pegRows.map((r) => (
           <div className="plinko-row" key={r}>
@@ -195,7 +199,8 @@ export function PlinkoGame(props: GameProps) {
         ))}
         {balls.map((b) => {
           const col = b.path[b.step];
-          const x = ((col + 0.5) / (rows + 1)) * 100;
+          // Allineata ai pioli: a fine caduta coincide col centro della casella.
+          const x = 50 + (col - b.step / 2) * (100 / (rows + 1));
           const y = (b.step / rows) * 92;
           return (
             <span key={b.id} className="plinko-ball"
@@ -206,7 +211,7 @@ export function PlinkoGame(props: GameProps) {
           {table.map((m, i) => (
             <span key={i}
               className={`plinko-slot ${m >= 10 ? 'slot-hot' : m >= 2 ? 'slot-warm' : ''} ${lastSlot === i ? 'slot-hit' : ''}`}>
-              {m >= 100 ? m : String(m).replace('.', ',')}
+              {fmtMult(m)}
             </span>
           ))}
         </div>
@@ -214,19 +219,23 @@ export function PlinkoGame(props: GameProps) {
       <p className="game-msg">{msg}</p>
       <div className="seg-row">
         {([8, 12, 16] as const).map((r) => (
-          <button key={r} type="button" className={`seg ${rows === r ? 'seg-on' : ''}`}
+          <button key={r} type="button" disabled={falling} aria-pressed={rows === r}
+            className={`seg ${rows === r ? 'seg-on' : ''}`}
             onClick={() => { setRows(r); setLastSlot(null); }}>{r} righe</button>
         ))}
       </div>
       <div className="seg-row">
         {(['basso', 'medio', 'alto'] as Risk[]).map((r) => (
-          <button key={r} type="button" className={`seg ${risk === r ? 'seg-on' : ''}`}
+          <button key={r} type="button" disabled={falling} aria-pressed={risk === r}
+            className={`seg ${risk === r ? 'seg-on' : ''}`}
             onClick={() => setRisk(r)}>Rischio {r}</button>
         ))}
       </div>
       <ChipRow value={bet} onChange={setBet} />
       <div className="action-row">
-        <button type="button" className="btn btn-main" onClick={() => drop(1)}>LANCIA · {fmt(bet)}</button>
+        <button type="button" className="btn btn-main" onClick={() => drop(1)}>
+          <Icon name="plinko" size={18} /> LANCIA · {fmt(bet)}
+        </button>
         <button type="button" className="btn btn-gold" onClick={() => drop(5)}>×5</button>
       </div>
     </section>
@@ -274,7 +283,7 @@ export function CoinGame(props: GameProps) {
       `${result === 'T' ? 'TESTA' : 'CROCE'} · ${won ? 'indovinato' : 'sbagliato'}`);
     if (won) {
       props.apply((d) => { d.balance -= stake; }); // resta nel piatto, non sul saldo
-      setMsg(`🎉 È uscito ${result === 'T' ? 'TESTA' : 'CROCE'}! Hai ${fmt(newPot)} in gioco: incassi o raddoppi?`);
+      setMsg(`È uscito ${result === 'T' ? 'TESTA' : 'CROCE'}! Hai ${fmt(newPot)} in gioco: incassi o raddoppi?`);
       props.playTone(1046, 0.3, 'triangle');
     } else {
       setMsg(`È uscito ${result === 'T' ? 'TESTA' : 'CROCE'}. ${usePot ? 'Piatto perso, saldo intatto.' : 'Puntata persa.'}`);
@@ -292,30 +301,34 @@ export function CoinGame(props: GameProps) {
       d.coinStreak = 0;
     });
     props.celebrate(pot);
-    setMsg(`💰 Incassati ${fmt(pot)} coins sul saldo!`);
+    setMsg(`Incassati ${fmt(pot)} coins sul saldo!`);
     props.playTone(880, 0.2, 'triangle'); props.playTone(1320, 0.35, 'triangle', 0.12);
   };
 
   return (
     <section className="game">
-      <GameHeader title="🪙 TESTA O CROCE" sub="Indovina la faccia: vinci ×2, incassa o raddoppia" />
+      <GameHeader title="TESTA O CROCE" sub="Indovina la faccia: vinci ×2, incassa o raddoppia" />
       <div className="coin-stage">
         <div className={`coin ${flipping ? 'coin-flipping' : ''}`}
           style={{ transform: `rotateY(${spins * 180}deg)` }}>
           <div className="coin-face coin-heads">
-            <span className="coin-art">👑</span>
+            <span className="coin-art"><CoinFace side="T" /></span>
             <span>TESTA</span>
           </div>
           <div className="coin-face coin-tails">
-            <span className="coin-art">✚</span>
+            <span className="coin-art"><CoinFace side="C" /></span>
             <span>CROCE</span>
           </div>
         </div>
         <div className="coin-shadow" />
       </div>
       <div className="coin-meta">
-        {props.state.coinStreak > 0 && <span>Serie 🔥{props.state.coinStreak}</span>}
-        {pot > 0 && <span className="pot-badge">In gioco: {fmt(pot)}</span>}
+        {props.state.coinStreak > 0 && (
+          <span><Icon name="flame" size={14} /> Serie {props.state.coinStreak}</span>
+        )}
+        {pot > 0 && (
+          <span className="pot-badge"><Icon name="coins" size={14} /> In gioco: {fmt(pot)}</span>
+        )}
         <span className="coin-history">
           {props.state.coinHistory.map((h, i) => (
             <span key={i} className={`hist-dot ${h === 'T' ? 'hist-t' : 'hist-c'}`}>{h}</span>
@@ -324,23 +337,23 @@ export function CoinGame(props: GameProps) {
       </div>
       <p className="game-msg">{msg}</p>
       <div className="side-row">
-        <button type="button" disabled={flipping}
+        <button type="button" disabled={flipping} aria-pressed={side === 'T'}
           className={`side-card ${side === 'T' ? 'side-on' : ''}`} onClick={() => setSide('T')}>
-          <span className="side-art">👑</span> TESTA
+          <span className="side-art"><CoinFace side="T" /></span> TESTA
         </button>
-        <button type="button" disabled={flipping}
+        <button type="button" disabled={flipping} aria-pressed={side === 'C'}
           className={`side-card ${side === 'C' ? 'side-on' : ''}`} onClick={() => setSide('C')}>
-          <span className="side-art">✚</span> CROCE
+          <span className="side-art"><CoinFace side="C" /></span> CROCE
         </button>
       </div>
       {pot > 0 ? (
         <div className="action-row">
           <button type="button" className="btn btn-gold" disabled={flipping} onClick={cashOut}>
-            💰 INCASSA {fmt(pot)}
+            <Icon name="coins" size={18} /> INCASSA {fmt(pot)}
           </button>
           <button type="button" className="btn btn-main" disabled={flipping}
             onClick={() => void flip(true)}>
-            🔥 RADDOPPIA
+            <Icon name="flame" size={18} /> RADDOPPIA
           </button>
         </div>
       ) : (
@@ -348,7 +361,7 @@ export function CoinGame(props: GameProps) {
           <ChipRow value={bet} onChange={setBet} disabled={flipping} />
           <button type="button" className="btn btn-main btn-block" disabled={flipping}
             onClick={() => void flip(false)}>
-            LANCIA LA MONETA · {fmt(bet)}
+            <Icon name="coin" size={18} /> LANCIA LA MONETA · {fmt(bet)}
           </button>
         </>
       )}
