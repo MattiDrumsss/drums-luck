@@ -4,6 +4,7 @@ import { Icon } from './art';
 import type { GameProps } from './common';
 import { ChipRow, placeBet, randInt, settle, shuffled, sleep } from './common';
 import { fmt } from './state';
+import { sfx } from './sound';
 import './styles-roulette-bingo-sicbo.css';
 
 /* ============================================================
@@ -38,7 +39,7 @@ function RbHeader({
         <Icon name="coins" size={18} />
         {fmt(balance)}
       </div>
-      <button type="button" className="rb-rules-btn" onClick={onRules} aria-label="Regole del gioco">
+      <button type="button" className="rb-rules-btn" onClick={() => { sfx.tap(); onRules(); }} aria-label="Regole del gioco">
         ?
       </button>
     </div>
@@ -61,7 +62,7 @@ function RulesPanel({
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
       >
-        <button type="button" className="rb-rules-close" onClick={onClose} aria-label="Chiudi regole">
+        <button type="button" className="rb-rules-close" onClick={() => { sfx.tap(); onClose(); }} aria-label="Chiudi regole">
           ×
         </button>
         <h3>{title}</h3>
@@ -89,7 +90,7 @@ function RbTabs<T extends string>({
           aria-selected={value === t.id}
           disabled={disabled}
           className={`rb-tab ${value === t.id ? 'rb-tab-on' : ''}`}
-          onClick={() => onChange(t.id)}
+          onClick={() => { sfx.tap(); onChange(t.id); }}
         >
           {t.label}
         </button>
@@ -153,7 +154,7 @@ function RbActions({
         type="button"
         className="rb-btn-side"
         disabled={disabled || total === 0}
-        onClick={onClear}
+        onClick={() => { sfx.tap(); onClear(); }}
       >
         ANNULLA
       </button>
@@ -166,7 +167,7 @@ function RbActions({
         type="button"
         className="rb-btn-side rb-btn-double"
         disabled={disabled || total === 0}
-        onClick={onDouble}
+        onClick={() => { sfx.chipStack(3); onDouble(); }}
         aria-label="Raddoppia le puntate"
       >
         ×2
@@ -330,7 +331,7 @@ export function RouletteGame(props: GameProps) {
   const addBet = (key: string) => {
     if (spinning) return;
     setBets((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + chip }));
-    props.playTone(880, 0.05, 'sine');
+    sfx.chip();
     props.buzz(12);
   };
 
@@ -356,7 +357,7 @@ export function RouletteGame(props: GameProps) {
     setRotation(rotation + 360 * 5 + delta);
     setMsg('La pallina gira…');
     props.buzz([20, 60, 20]);
-    for (let i = 0; i < 8; i++) props.playTone(520 + i * 60, 0.05, 'sine', i * 0.42);
+    sfx.rouletteBall(4400);
     await sleep(4400);
     const payout = Object.entries(placed).reduce(
       (sum, [key, amount]) => sum + amount * roulettePay(key, n),
@@ -374,7 +375,9 @@ export function RouletteGame(props: GameProps) {
       : payout > 0
         ? `Uscito ${n}. Recuperi ${fmt(payout)} coins.`
         : `Uscito ${n} ${colorOf(n) === 'red' ? 'rosso' : colorOf(n) === 'black' ? 'nero' : 'verde'}. Niente questa volta.`);
-    if (payout > wagered) props.playTone(1046, 0.3, 'triangle');
+    // celebrate (in settle) suona gia la fanfara: qui solo monete.
+    if (payout > wagered) { sfx.coins(10); props.buzz([30, 40, 30, 40, 70]); }
+    else if (payout > 0) sfx.coins(5);
     setSpinning(false);
   };
 
@@ -643,7 +646,10 @@ export function BingoGame(props: GameProps) {
       : 'Nessuna linea questa volta. Nuova cartella?');
     setAuto(false);
     setPhase('done');
-    if (payout > 0) props.playTone(1046, 0.35, 'triangle');
+    if (payout > 0) {
+      sfx.coins(full ? 24 : lines >= 2 ? 16 : 10);
+      props.buzz(full ? [40, 50, 40, 50, 40, 50, 90] : [30, 40, 30, 40, 70]);
+    }
   };
 
   const drawStep = (current: number[]) => {
@@ -653,8 +659,8 @@ export function BingoGame(props: GameProps) {
     const nd = [...current, next];
     drawnRef.current = nd;
     setDrawn(nd);
-    props.playTone(700 + (next % 12) * 40, 0.09, 'sine');
-    if (cardRef.current.flat().includes(next)) props.buzz(25);
+    sfx.bingoBall();
+    if (cardRef.current.flat().includes(next)) props.buzz([25, 30, 45]);
     const { full } = bingoState(cardRef.current, new Set(nd));
     if (full || nd.length >= 32) {
       timerRef.current = setTimeout(
@@ -681,10 +687,12 @@ export function BingoGame(props: GameProps) {
     setPhase('playing');
     phaseRef.current = 'playing';
     setMsg('Cartella pronta! Estrai le palline.');
+    sfx.chaChing();
     props.buzz([15, 40, 15]);
   };
 
   const toggleAuto = () => {
+    sfx.tap();
     const next = !auto;
     setAuto(next);
     autoRef.current = next;
@@ -752,7 +760,7 @@ export function BingoGame(props: GameProps) {
                 type="button"
                 aria-pressed={bet === price}
                 className={`rb-price ${bet === price ? 'rb-price-on' : ''}`}
-                onClick={() => setBet(price)}
+                onClick={() => { sfx.chip(); setBet(price); }}
               >
                 {fmt(price)}
                 <small>coins</small>
@@ -1028,7 +1036,7 @@ export function SicBoGame(props: GameProps) {
   const addBet = (key: string) => {
     if (busy) return;
     setBets((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + chip }));
-    props.playTone(880, 0.05, 'sine');
+    sfx.chip();
     props.buzz(12);
   };
 
@@ -1045,17 +1053,18 @@ export function SicBoGame(props: GameProps) {
     setProfit(null);
     setPhase('closing');
     setMsg('La campana si chiude…');
+    sfx.chipStack(3);
     props.buzz(30);
     await sleep(520);
     const d: [number, number, number] = [randInt(1, 6), randInt(1, 6), randInt(1, 6)];
     setDice(d);
     setPhase('shaking');
     setMsg('Scuoti, scuoti…');
-    props.buzz([40, 50, 40, 50, 40]);
-    props.playTone(180, 0.5, 'square');
-    for (let i = 0; i < 5; i++) props.playTone(240 + i * 40, 0.07, 'square', i * 0.22);
+    props.buzz([40, 50, 40, 50, 40, 50, 40]);
+    sfx.diceShake(1250);
     await sleep(1250);
     setPhase('revealed');
+    sfx.domeLift();
     const sum = d[0] + d[1] + d[2];
     const triple = d[0] === d[1] && d[1] === d[2];
     const payout = Object.entries(placed).reduce(
@@ -1073,7 +1082,9 @@ export function SicBoGame(props: GameProps) {
         : payout > 0
           ? `${d.join(' + ')} = ${sum}. Recuperi ${fmt(payout)} coins.`
           : `${d.join(' + ')} = ${sum}. Niente questa volta.`);
-    props.playTone(payout > wagered ? 1046 : 300, 0.25, 'triangle');
+    // Monete dopo il sollevamento campana (domeLift ~0,5s); fanfara da celebrate.
+    if (payout > wagered) { sfx.coins(12, 0.55); props.buzz([30, 40, 30, 40, 70]); }
+    else if (payout > 0) sfx.coins(5, 0.55);
   };
 
   const winOf = (key: string) => phase === 'revealed' && sicPay(key, dice) > 0;

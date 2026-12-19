@@ -992,25 +992,48 @@
   box-shadow: 0 8px 16px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
-/* Pile di fiches ai lati, metà altezza */
+/* Pile di fiches ai lati, metà altezza: fiches reali nell'ordine messo,
+   etichetta intera dentro il feltro (mai tagliata). */
 .sb-bj .sb-pile {
   position: absolute;
   top: 50%;
   z-index: 4;
-  width: 56px;
+  width: 66px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   transform: translateY(-50%);
-  pointer-events: none;
+  transition: opacity 0.3s ease;
 }
-.sb-bj .sb-pile-left { left: 5px; }
-.sb-bj .sb-pile-right { right: 5px; }
+.sb-bj .sb-pile-left { left: 6px; }
+.sb-bj .sb-pile-right { right: 6px; }
+/* Divisione: due pile in colonna a sinistra, etichette MANO 1 / MANO 2 */
+.sb-bj .sb-pile-split-1 { top: 34%; }
+.sb-bj .sb-pile-split-2 { top: 67%; }
+.sb-bj .sb-pile-split-1 .sb-pile-base,
+.sb-bj .sb-pile-split-2 .sb-pile-base { width: 44px; height: 44px; }
+/* Tocco pila in fase puntata: toglie l'ultima fiche */
+.sb-bj .sb-pile-tappable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.sb-bj .sb-pile-tappable .sb-pile-base {
+  animation: sb-pile-hint 1.9s ease-in-out infinite;
+}
+.sb-bj .sb-pile-tappable:active { transform: translateY(-50%) scale(0.94); }
+@keyframes sb-pile-hint {
+  0%, 100% { box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(255, 210, 63, 0.35), 0 0 0 0 rgba(34, 211, 238, 0); }
+  50% { box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5), inset 0 0 12px rgba(255, 210, 63, 0.35), 0 0 0 4px rgba(34, 211, 238, 0.35); }
+}
+/* Fine mano persa: la pila è volata via verso il banco */
+.sb-bj .sb-pile-gone { opacity: 0; pointer-events: none; }
 .sb-bj .sb-pile-base {
   position: relative;
+  display: block;
   width: 48px;
   height: 48px;
+  flex: 0 0 auto;
   border-radius: 50%;
   border: 2px solid rgba(255, 210, 63, 0.8);
   background: radial-gradient(circle, rgba(255, 210, 63, 0.32), rgba(0, 0, 0, 0.28) 72%);
@@ -1019,16 +1042,10 @@
 .sb-bj .sb-pile-stack {
   position: absolute;
   left: 50%;
-  bottom: 9px;
+  bottom: 7px;
   width: 40px;
-  height: 36px;
+  height: 44px;
   transform: translateX(-50%);
-  animation: sb-chip-land 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
-}
-@keyframes sb-chip-land {
-  0% { transform: translate(-50%, -52px) rotateX(72deg) scale(0.72); opacity: 0; }
-  62% { transform: translate(-50%, 3px) rotateX(-8deg) scale(1.04); opacity: 1; }
-  100% { transform: translate(-50%, 0) rotateX(0deg) scale(1); opacity: 1; }
 }
 .sb-bj .sb-pile-chip {
   position: absolute;
@@ -1038,9 +1055,28 @@
   border-radius: 50%;
   border: 2px dashed rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 4px 0 rgba(0, 0, 0, 0.48),
+    0 3px 0 rgba(0, 0, 0, 0.48),
     inset 0 0 0 3px rgba(255, 255, 255, 0.16),
     inset 0 2px 3px rgba(255, 255, 255, 0.5);
+  display: grid;
+  place-items: center;
+}
+.sb-bj .sb-pile-chip-value {
+  font-family: Bungee, Outfit, system-ui, sans-serif;
+  font-size: 8.5px;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+  transform: translateY(-1px);
+}
+/* Atterraggio sincronizzato col volo (delay inline ~430ms) */
+.sb-bj .sb-pile-chip-land {
+  animation: sb-chip-appear 0.22s cubic-bezier(0.2, 1.45, 0.4, 1) both;
+}
+@keyframes sb-chip-appear {
+  0% { opacity: 0; transform: translateY(-14px) scale(0.7); }
+  65% { opacity: 1; transform: translateY(2px) scale(1.07); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .sb-bj .sb-chipc-10 { background: radial-gradient(ellipse at 38% 30%, #93c5fd, #1d4ed8); }
 .sb-bj .sb-chipc-25 { background: radial-gradient(ellipse at 38% 30%, #86efac, #16a34a); }
@@ -1050,13 +1086,27 @@
 .sb-bj .sb-chipc-500 { background: radial-gradient(ellipse at 38% 30%, #fde68a, #d97706); }
 .sb-bj .sb-chipc-1000 { background: radial-gradient(ellipse at 38% 30%, #f9a8d4, #be185d); }
 .sb-bj .sb-pile-label {
-  padding: 3px 8px;
-  border-radius: 999px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  max-width: 66px;
+  padding: 3px 7px 4px;
+  border-radius: 11px;
   border: 1.5px solid;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgba(0, 0, 0, 0.82);
   font-family: Bungee, Outfit, system-ui, sans-serif;
-  font-size: 10px;
-  letter-spacing: 0.03em;
+  line-height: 1.12;
+  text-align: center;
+}
+.sb-bj .sb-pile-label-text {
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+.sb-bj .sb-pile-label strong {
+  font-weight: 400;
+  font-size: clamp(10px, 3.1vw, 12px);
   white-space: nowrap;
 }
 .sb-bj .sb-pile-label-gold {
@@ -1068,6 +1118,94 @@
   color: var(--sb-cool);
   border-color: rgba(34, 211, 238, 0.65);
   text-shadow: 0 0 9px rgba(34, 211, 238, 0.7);
+}
+
+/* Vassoio fiches additive: ogni tocco aggiunge (niente selezione) */
+.sb-bj .sb-tray .sb-tray-chip { position: relative; }
+.sb-bj .sb-tray .sb-tray-chip::after {
+  content: "+";
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.5px solid #fff3b0;
+  background: linear-gradient(180deg, #fff3b0, var(--sb-gold) 60%, var(--sb-gold-2));
+  color: #3a1c00;
+  font-family: Bungee, Outfit, system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 13px;
+  text-align: center;
+  box-shadow: 0 3px 7px rgba(0, 0, 0, 0.5);
+}
+.sb-bj .sb-tray .sb-tray-chip:active { transform: translateY(2px) scale(0.94); }
+
+/* Fiche volante: arco + capriola 3D + rimbalzo all'atterraggio */
+.sb-bj .sb-fly-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sb-bj .sb-flyer {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  perspective: 420px;
+  animation-name: sb-chip-fly;
+  animation-timing-function: cubic-bezier(0.3, 0.65, 0.35, 1);
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+@keyframes sb-chip-fly {
+  0% { transform: translate(0, 0) scale(0.88); opacity: 0; }
+  10% { opacity: 1; }
+  46% {
+    transform: translate(calc(var(--sb-dx) * 0.5), calc(var(--sb-dy) * 0.5 - var(--sb-arc)))
+      scale(1.14);
+    opacity: 1;
+  }
+  80% {
+    transform: translate(var(--sb-dx), calc(var(--sb-dy) + 5px)) scale(0.97);
+    opacity: 1;
+  }
+  90% {
+    transform: translate(var(--sb-dx), calc(var(--sb-dy) - 4px)) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--sb-dx), var(--sb-dy)) scale(0.94);
+    opacity: 0;
+  }
+}
+.sb-bj .sb-fly-chip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px dashed rgba(255, 255, 255, 0.92);
+  font-family: Bungee, Outfit, system-ui, sans-serif;
+  font-size: 12px;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  box-shadow:
+    0 10px 20px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 4px rgba(0, 0, 0, 0.16),
+    inset 0 2px 3px rgba(255, 255, 255, 0.45);
+  animation-name: sb-chip-flip;
+  animation-timing-function: cubic-bezier(0.3, 0.65, 0.35, 1);
+  animation-fill-mode: both;
+  transform-style: preserve-3d;
+}
+@keyframes sb-chip-flip {
+  0% { transform: rotateX(0deg) rotateZ(0deg); }
+  46% { transform: rotateX(400deg) rotateZ(14deg); }
+  80% { transform: rotateX(700deg) rotateZ(-4deg); }
+  100% { transform: rotateX(720deg) rotateZ(0deg); }
 }
 
 /* Mani e carte: larghezza dall'altezza tavolo (cqh) */
@@ -1602,12 +1740,32 @@
   .sb-bj .sb-overlay-title { font-size: 27px; }
 }
 
+@media (max-height: 680px) {
+  .sb-bj .sb-bj-head { min-height: 30px; }
+  .sb-bj .sb-bj-title { font-size: 20px; }
+  .sb-bj .sb-status { min-height: 38px; font-size: 12px; }
+  .sb-bj .sb-controls { min-height: 162px; gap: 5px; }
+  .sb-bj .sb-btn-deal,
+  .sb-bj .sb-btn-end,
+  .sb-bj .sb-btn-reset { min-height: 47px; }
+  .sb-bj .sb-action-grid .sb-btn { min-height: 55px; }
+  .sb-bj .chip-row .chip { width: 38px; height: 38px; font-size: 11px; }
+  .sb-slot .sb-btn-auto,
+  .sb-slot .sb-btn-maxbet,
+  .sb-slot .sb-btn-spin { min-height: 46px; }
+  .sb-slot .sb-display { min-height: 42px; }
+}
+
 /* Schermi stretti */
 @media (max-width: 380px) {
   .sb-bj .sb-table-hands { padding-left: 47px; padding-right: 47px; }
-  .sb-bj .sb-pile { width: 50px; }
+  .sb-bj .sb-pile { width: 60px; }
+  .sb-bj .sb-pile-left { left: 4px; }
+  .sb-bj .sb-pile-right { right: 4px; }
   .sb-bj .sb-pile-base { width: 44px; height: 44px; }
-  .sb-bj .sb-pile-label { font-size: 9px; padding: 3px 6px; }
+  .sb-bj .sb-pile-label { max-width: 60px; padding: 3px 5px 4px; }
+  .sb-bj .sb-pile-label-text { font-size: 8px; }
+  .sb-bj .sb-pile-label strong { font-size: 10px; }
   .sb-slot .sb-display { padding-left: 5px; padding-right: 5px; }
 }
 

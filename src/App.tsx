@@ -16,6 +16,7 @@ import { CoinGame, KenoGame, PlinkoGame } from './games-keno-plinko-coin';
 import {
   Bulbs, CoinFace, GameArt, Icon, LogoCoin, SlotSymbol, VaultArt,
 } from './art';
+import { sfx } from './sound';
 
 type View = 'home' | GameKey | 'soldi' | 'missioni' | 'profilo' | 'statistiche' | 'premi';
 type Phase = 'loading' | 'auth' | 'welcome' | 'app';
@@ -154,6 +155,9 @@ export default function App() {
 
   const celebrate = useCallback((amount: number) => {
     if (amount <= 0) return;
+    const tier = amount < 300 ? 0 : amount < 1000 ? 1 : amount < 3000 ? 2
+      : amount < 8000 ? 3 : amount < 20000 ? 4 : 5;
+    sfx.fanfare(tier);
     setCelebration(amount);
     window.setTimeout(() => setCelebration(0), amount >= 20000 ? 6200 : amount >= 8000 ? 5000 : amount >= 3000 ? 4200 : amount >= 1000 ? 3200 : 2400);
   }, []);
@@ -180,6 +184,15 @@ export default function App() {
   const buzz = useCallback((pattern: number | number[]) => {
     if (!stateRef.current.vibration) return;
     try { navigator.vibrate?.(pattern); } catch { /* non supportata */ }
+  }, []);
+
+  /* ---------- Audio sintetizzato (sound.ts) ---------- */
+  useEffect(() => { sfx.setEnabled(state.sound); }, [state.sound]);
+
+  useEffect(() => {
+    const unlock = () => sfx.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    return () => window.removeEventListener('pointerdown', unlock);
   }, []);
 
   /* ---------- Salvataggio locale (sempre) ---------- */
@@ -305,10 +318,9 @@ export default function App() {
     if (name && name.trim()) setUsername(name.trim().slice(0, 20));
     setView('home');
     setPhase('welcome');
-    playTone(660, 0.15, 'triangle');
-    playTone(990, 0.25, 'triangle', 0.12);
+    sfx.tap();
     buzz(40);
-  }, [playTone, buzz]);
+  }, [buzz]);
 
   const logout = useCallback(async () => {
     try { await supabase?.auth.signOut(); } catch { /* sessione già chiusa */ }
@@ -346,7 +358,7 @@ export default function App() {
           state={state}
           vipName={vip.name}
           vipLevel={vip.level}
-          onEnter={() => { setView('home'); setPhase('app'); playTone(880, 0.2, 'triangle'); buzz(30); }}
+          onEnter={() => { setView('home'); setPhase('app'); buzz(30); }}
         />
         {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       </>
@@ -411,11 +423,11 @@ export default function App() {
             { v: 'blackjack', icon: 'cards', label: 'Blackjack' },
             { v: 'soldi', icon: 'coins', label: 'Soldi' },
             { v: 'missioni', icon: 'target', label: 'Missioni' },
-          ] as const).map((item) => (
+          ] as const).map((item, idx) => (
             <button key={item.v} type="button"
               className={`glass-item gi-${item.v} ${view === item.v ? 'glass-on' : ''}`}
               aria-current={view === item.v ? 'page' : undefined}
-              onClick={() => { setView(item.v); playTone(520, 0.06, 'sine'); }}>
+              onClick={() => { setView(item.v); sfx.nav(idx); }}>
               <span className="glass-icon"><Icon name={item.icon} size={25} /></span>
               <span className="glass-label">{item.label}</span>
               {item.v === 'missioni' && missionsReady && <span className="glass-badge" aria-label="Missione da riscuotere" />}
@@ -461,6 +473,7 @@ function Welcome({ state, vipName, vipLevel, onEnter }: {
   const bonusReady = state.lastDailyWheel !== todayKey();
   const enter = () => {
     if (leaving) return;
+    sfx.enter();
     setLeaving(true);
     window.setTimeout(onEnter, 560);
   };
@@ -767,7 +780,7 @@ function Home(props: GameProps & {
       className={`game-card card-${g.key} ${wide ? 'game-card-wide' : ''}`}
       style={{ animationDelay: `${120 + GAMES.indexOf(g) * 80}ms` }}
       onPointerMove={tilt} onPointerLeave={untilt}
-      onClick={() => { go(g.key); props.playTone(660, 0.08, 'triangle'); }}>
+      onClick={() => { go(g.key); sfx.nav(GAMES.indexOf(g)); }}>
       <span className="game-card-main">
         <span className="game-card-head">
           <span className="game-card-title">{g.title}<em style={{ color: g.color }}>{g.accent}</em></span>
@@ -808,7 +821,7 @@ function Home(props: GameProps & {
   return (
     <section className="home">
       <header className="home-header">
-        <button type="button" className="level-circle" onClick={() => go('profilo')}
+        <button type="button" className="level-circle" onClick={() => { go('profilo'); sfx.tap(); }}
           aria-label={`Profilo, livello ${vip.level}`}>{vip.level}</button>
         <div className="home-vip">
           <strong>VIP {vip.name}</strong>
@@ -816,7 +829,7 @@ function Home(props: GameProps & {
           <div className="xp-track" aria-hidden><div className="xp-fill" style={{ width: `${xpPct}%` }} /></div>
           <span className="xp-text">{fmt(state.xp)} XP{vip.next ? ` / ${fmt(vip.next)}` : ' · MAX'}</span>
         </div>
-        <button type="button" className="balance-pill" onClick={() => go('soldi')}>
+        <button type="button" className="balance-pill" onClick={() => { go('soldi'); sfx.tap(); }}>
           <Icon name="coin" size={16} /> {fmt(state.balance)}
         </button>
         <div className="toggles">
@@ -838,14 +851,14 @@ function Home(props: GameProps & {
           <LogoCoin size={42} />
           <span className="logo-text logo-compact-title">DRUMS LUCK</span>
         </span>
-        <button type="button" className="jackpot-box" onClick={() => go('slot')}>
+        <button type="button" className="jackpot-box" onClick={() => { go('slot'); sfx.nav(0); }}>
           <span>JACKPOT PROGRESSIVO</span>
           <strong>{fmt(state.jackpot)}</strong>
         </button>
       </div>
 
       {bonusReady && (
-        <button type="button" className="bonus-banner" onClick={() => go('soldi')}>
+        <button type="button" className="bonus-banner" onClick={() => { go('soldi'); sfx.tap(); }}>
           🎁 Ruota bonus giornaliera pronta: girala gratis!
         </button>
       )}
@@ -867,7 +880,7 @@ function Home(props: GameProps & {
           { v: 'statistiche', emoji: '📊', label: 'Stats', ping: false },
           { v: 'premi', emoji: '🏆', label: 'Premi', ping: false },
         ] as const).map((s) => (
-          <button key={s.v} type="button" className="shortcut" onClick={() => go(s.v)}>
+          <button key={s.v} type="button" className="shortcut" onClick={() => { go(s.v); sfx.tap(); }}>
             <span className="shortcut-emoji" aria-hidden="true">{s.emoji}</span>
             <span>{s.label}</span>
             {s.ping && <span className="shortcut-ping" aria-label="Novità" />}
@@ -896,15 +909,26 @@ function Soldi(props: GameProps) {
   const [wheelDeg, setWheelDeg] = useState(0);
   const [wheelMsg, setWheelMsg] = useState('');
   const [spinningWheel, setSpinningWheel] = useState(false);
-  const [vaultOpen, setVaultOpen] = useState(false);
-  const [vaultBusy, setVaultBusy] = useState(false);
+  type VaultPhase = 'locked' | 'unlocking' | 'opening' | 'open' | 'closing' | 'locking';
+  const [vaultPhase, setVaultPhase] = useState<VaultPhase>('locked');
+  const [vaultLights, setVaultLights] = useState(0); // spie verdi accese 0-3
+  const [vaultBoltsIn, setVaultBoltsIn] = useState(false); // chiavistelli ritratti
+  const [vaultWheelDeg, setVaultWheelDeg] = useState(0);
   const [vaultAmount, setVaultAmount] = useState(500);
   const [vaultBurst, setVaultBurst] = useState(0);
+  const vaultRun = useRef(0);
+  const vaultOpen = vaultPhase === 'open';
+  const vaultBusy = vaultPhase !== 'locked' && vaultPhase !== 'open';
+  const vaultDoorOpen = vaultPhase === 'opening' || vaultPhase === 'open';
+
+  // Se si lascia Soldi a metà animazione, la sequenza si ferma lì:
+  // rientrando il caveau riparte chiuso (stato locale, come prima).
+  useEffect(() => () => { vaultRun.current += 1; }, []);
   const broke = state.balance + state.vault + state.coinPot < 100;
   const rescueDone = state.lastRescue === today;
 
   const recharge = (amount: number, label: string) => {
-    if (usedToday >= 3) { props.toast('Ricariche di oggi esaurite: riprova domani.'); return; }
+    if (usedToday >= 3) { sfx.error(); props.toast('Ricariche di oggi esaurite: riprova domani.'); return; }
     apply((d) => {
       if (d.rechargeDate !== today) { d.rechargeDate = today; d.rechargesUsed = 0; }
       d.rechargesUsed += 1;
@@ -912,6 +936,7 @@ function Soldi(props: GameProps) {
       d.history.unshift({ game: 'Soldi', text: `Ricarica ${label} +${fmt(amount)}`, delta: amount, at: Date.now() });
       d.history = d.history.slice(0, 40);
     });
+    sfx.chaChing();
     props.celebrate(amount);
     props.toast(`Ricarica ${label}: +${fmt(amount)} coins!`);
   };
@@ -923,7 +948,7 @@ function Soldi(props: GameProps) {
     const prize = WHEEL_PRIZES[idx];
     const slice = 360 / WHEEL_PRIZES.length;
     setWheelDeg((deg) => deg + 360 * 6 + ((360 - idx * slice - slice / 2 - (deg % 360)) % 360));
-    props.playTone(400, 0.5, 'sine');
+    sfx.wheelSpin(4200);
     await sleep(4200);
     apply((d) => {
       d.lastDailyWheel = today;
@@ -944,39 +969,114 @@ function Soldi(props: GameProps) {
       d.history.unshift({ game: 'Soldi', text: 'Bonus anti-bancarotta +1.000', delta: 1000, at: Date.now() });
       d.history = d.history.slice(0, 40);
     });
+    sfx.chaChing();
     props.toast('Bonus anti-bancarotta: +1.000 coins. Riparti!');
   };
 
-  // Apertura: busy+open (dial gira, spie, chiavistelli, porta si apre).
-  // Chiusura: busy+!open (animazione inversa e blocco). Circa 1,6 secondi.
+  /*
+   * Caveau a fasi, solo tocco sulla porta (busy blocca altri tocchi):
+   *  APERTURA ~2,4s — unlocking: maniglione +720° con ticchettio (0-1,0s),
+   *    spie rosse→verdi una a una (0,35/0,60/0,85s), 8 chiavistelli si
+   *    ritraggono sfalsati (da 1,0s, CSS transition-delay 60ms/indice);
+   *    opening (da ~1,55s): sfiato, porta rotateY(-112°) con cigolio,
+   *    rimbalzo finale, fascio dorato, scintille, shake card; open: chime.
+   *  CHIUSURA ~2,0s — closing: porta sbatte con cigolio inverso + tonfo
+   *    (~0,85s); locking: maniglione −720°, chiavistelli fuori sfalsati,
+   *    spie verdi→rosse una a una, scatto finale di blocco.
+   */
   const toggleVault = async () => {
     if (vaultBusy) return;
-    const opening = !vaultOpen;
-    setVaultBusy(true);
-    setVaultOpen(opening);
-    props.buzz(opening ? [30, 40, 30, 40, 80] : [60, 40, 90]);
-    props.playTone(opening ? 330 : 220, 0.4, 'square');
-    if (opening) {
-      props.playTone(520, 0.2, 'triangle', 0.7);
-      props.playTone(880, 0.3, 'triangle', 1.3);
+    const run = ++vaultRun.current;
+    const alive = () => vaultRun.current === run;
+    if (vaultPhase === 'locked') {
+      setVaultPhase('unlocking');
+      setVaultLights(0);
+      setVaultWheelDeg((d) => d + 720);
+      sfx.vaultDial();
+      props.buzz([25, 45, 25, 45, 25]);
+      await sleep(350); if (!alive()) return;
+      for (let i = 1; i <= 3; i++) {
+        setVaultLights(i);
+        sfx.vaultLight();
+        props.buzz(18);
+        await sleep(220); if (!alive()) return;
+      }
+      // Chiavistelli: ritrazione CSS sfalsata (delay per indice in VaultArt),
+      // clack sincronizzato uno a uno.
+      setVaultBoltsIn(true);
+      for (let i = 0; i < 8; i++) {
+        sfx.vaultBolt(i);
+        if (i % 2 === 0) props.buzz(14);
+        await sleep(60); if (!alive()) return;
+      }
+      await sleep(60); if (!alive()) return;
+      sfx.vaultHiss();
+      setVaultPhase('opening');
+      sfx.vaultCreak(true);
+      props.buzz([50, 60, 40]);
+      await sleep(850); if (!alive()) return;
+      setVaultPhase('open');
+      sfx.vaultOpenChime();
+      props.buzz([30, 45, 90]);
+    } else if (vaultPhase === 'open') {
+      setVaultPhase('closing');
+      sfx.vaultCreak(false);
+      props.buzz([45, 55, 35]);
+      await sleep(850); if (!alive()) return;
+      sfx.vaultSlam();
+      props.buzz([90, 40, 60]);
+      setVaultPhase('locking');
+      setVaultWheelDeg((d) => d - 720);
+      sfx.vaultDial();
+      await sleep(180); if (!alive()) return;
+      setVaultBoltsIn(false);
+      for (let i = 0; i < 8; i++) {
+        sfx.vaultBolt(7 - i);
+        if (i % 2 === 0) props.buzz(14);
+        await sleep(60); if (!alive()) return;
+      }
+      for (let i = 2; i >= 0; i--) {
+        setVaultLights(i);
+        sfx.vaultLight();
+        props.buzz(18);
+        await sleep(170); if (!alive()) return;
+      }
+      sfx.vaultLock();
+      props.buzz([70, 40, 100]);
+      setVaultPhase('locked');
     }
-    await sleep(1600);
-    setVaultBusy(false);
   };
+
+  const vaultMsg = vaultPhase === 'unlocking'
+    ? 'Combinazione in corso: maniglione, spie e chiavistelli…'
+    : vaultPhase === 'opening'
+      ? 'Sfiato… la porta corazzata si sta aprendo!'
+      : vaultPhase === 'closing'
+        ? 'La porta si sta richiudendo…'
+        : vaultPhase === 'locking'
+          ? 'Chiavistelli fuori: blocco in corso…'
+          : vaultOpen
+            ? 'Caveau aperto: deposita o preleva, tocca la porta per bloccare.'
+            : null;
 
   const moveVault = (dir: 'in' | 'out') => {
     if (!vaultOpen || vaultBusy) return;
     const amount = dir === 'in'
       ? Math.min(vaultAmount, state.balance)
       : Math.min(vaultAmount, state.vault);
-    if (amount <= 0) { props.toast(dir === 'in' ? 'Saldo insufficiente.' : 'Cassaforte vuota.'); return; }
+    if (amount <= 0) {
+      sfx.error();
+      props.toast(dir === 'in' ? 'Saldo insufficiente.' : 'Cassaforte vuota.');
+      return;
+    }
     apply((d) => {
       if (dir === 'in') { d.balance -= amount; d.vault += amount; }
       else { d.vault -= amount; d.balance += amount; }
     });
     setVaultBurst((n) => n + 1);
+    sfx.coins(12);
     props.toast(dir === 'in' ? `Depositati ${fmt(amount)} nel caveau.` : `Prelevati ${fmt(amount)} dal caveau.`);
-    props.buzz(40);
+    props.buzz([25, 35, 45]);
   };
 
   return (
@@ -987,7 +1087,7 @@ function Soldi(props: GameProps) {
           <span>💰 SALDO</span>
           <strong>{fmt(state.balance)}</strong>
         </div>
-        <button type="button" className="money-card money-card-cool" onClick={() => setTab('cassaforte')}>
+        <button type="button" className="money-card money-card-cool" onClick={() => { setTab('cassaforte'); sfx.tap(); }}>
           <span>🔐 CASSAFORTE</span>
           <strong>{fmt(state.vault)}</strong>
         </button>
@@ -1000,7 +1100,7 @@ function Soldi(props: GameProps) {
         ] as const).map((item) => (
           <button key={item.t} type="button" role="tab" aria-selected={tab === item.t}
             className={`seg ${tab === item.t ? 'seg-on' : ''}`}
-            onClick={() => setTab(item.t)}>
+            onClick={() => { setTab(item.t); sfx.tap(); }}>
             {item.label}
             {item.badge && <span className="seg-badge" aria-label="Disponibile" />}
           </button>
@@ -1058,50 +1158,80 @@ function Soldi(props: GameProps) {
       )}
 
       {tab === 'cassaforte' && (
-        <div className="panel center vault-panel">
+        <div className={`panel center vault-panel vault-phase-${vaultPhase}`}>
           <div className="vault-head">
-            <strong>🔐 Caveau</strong>
-            <span className="vault-pill">{vaultOpen ? '🔓 Aperto' : '🔒 Bloccato'}</span>
+            <strong><Icon name="vault" size={20} /> Caveau</strong>
+            <span className={`vault-pill ${vaultDoorOpen ? 'vault-pill-open' : 'vault-pill-locked'}`}>
+              <Icon name={vaultDoorOpen ? 'unlock' : 'lock'} size={15} />
+              {vaultPhase === 'locked' ? 'Bloccato'
+                : vaultPhase === 'open' ? 'Aperto'
+                : vaultPhase === 'closing' || vaultPhase === 'locking' ? 'Blocco…' : 'Apertura…'}
+            </span>
           </div>
           <button type="button"
-            className={`vault ${vaultOpen ? 'vault-open' : ''} ${vaultBusy ? 'vault-busy' : ''}`}
+            className={`vault ${vaultDoorOpen ? 'vault-open' : ''} ${vaultBusy ? 'vault-busy' : ''} vault-phase-${vaultPhase}`}
             onClick={() => void toggleVault()}
             aria-pressed={vaultOpen}
             aria-label={vaultOpen ? 'Chiudi e blocca il caveau' : 'Apri il caveau'}>
+            <span className="vault-beam" aria-hidden="true" />
             <span className="vault-inside">
               <span className="vault-rays" aria-hidden="true" />
-              <span className="vault-label">NEL CAVEAU</span>
-              <strong>{fmt(state.vault)}</strong>
-              <span className="vault-label">COINS AL SICURO</span>
-              <span className="vault-treasure" aria-hidden="true">
-                <i className="coin-pile pile-a" /><i className="coin-pile pile-b" />
-                <i className="ingot ingot-a" /><i className="ingot ingot-b" />
-                <LogoCoin size={34} />
+              <span className="vault-inside-content">
+                <span className="vault-label">NEL CAVEAU</span>
+                <strong className="vault-amount"
+                  style={{ fontSize: `clamp(19px, ${fmt(state.vault).length <= 5 ? 10.5 : fmt(state.vault).length <= 7 ? 8.6 : fmt(state.vault).length <= 9 ? 7 : 5.8}cqw, 40px)` }}>
+                  {fmt(state.vault)}
+                </strong>
+                <span className="vault-label">COINS AL SICURO</span>
+                <span className="vault-treasure" aria-hidden="true">
+                  <i className="coin-stack stack-a" />
+                  <i className="ingot ingot-a" />
+                  <LogoCoin size={32} />
+                  <i className="ingot ingot-b" />
+                  <i className="coin-stack stack-b" />
+                </span>
               </span>
               {vaultBurst > 0 && (
                 <span key={vaultBurst} className="vault-burst" aria-hidden="true">
-                  {Array.from({ length: 14 }, (_, i) => (
-                    <i key={i} style={{ '--a': `${i * 26}deg` } as CSSProperties} />
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <i key={i} style={{ '--a': `${i * 22.5}deg` } as CSSProperties} />
                   ))}
                 </span>
               )}
             </span>
-            <VaultArt open={vaultOpen} busy={vaultBusy} />
+            <VaultArt
+              open={vaultDoorOpen}
+              busy={vaultBusy}
+              phase={vaultPhase}
+              lights={vaultLights}
+              boltsIn={vaultBoltsIn}
+              wheelDeg={vaultWheelDeg}
+            />
+            {vaultPhase === 'open' && (
+              <span className="vault-sparks" aria-hidden="true">
+                {Array.from({ length: 18 }, (_, i) => (
+                  <i key={i} style={{
+                    '--a': `${i * 20}deg`,
+                    animationDelay: `${(i % 6) * 0.07}s`,
+                  } as CSSProperties} />
+                ))}
+              </span>
+            )}
           </button>
-          <p className="game-msg">
-            {vaultBusy
-              ? (vaultOpen ? 'Combinazione in corso…' : 'Chiusura e blocco in corso…')
-              : vaultOpen
-                ? 'Caveau aperto: tocca la porta per chiudere e bloccare.'
-                : <><Icon name="lock" size={15} /> Caveau bloccato: tocca la porta per aprirlo.</>}
+          <p className="game-msg vault-msg" role="status">
+            {vaultMsg ?? <><Icon name="lock" size={15} /> Caveau bloccato: tocca la porta per aprirlo.</>}
           </p>
-          <div className="chip-row">
+          <div className="chip-row vault-chips" role="group" aria-label="Importo da spostare">
             {[100, 500, 1000, 5000].map((a) => (
-              <button key={a} type="button" className={`chip ${vaultAmount === a ? 'chip-on' : ''}`}
-                onClick={() => setVaultAmount(a)}>{fmt(a)}</button>
+              <button key={a} type="button"
+                className={`chip chip-${a} ${vaultAmount === a ? 'chip-on' : ''}`}
+                aria-pressed={vaultAmount === a}
+                onClick={() => { setVaultAmount(a); sfx.chip(); }}>
+                <span>{fmt(a)}</span>
+              </button>
             ))}
           </div>
-          <div className="action-row">
+          <div className="action-row vault-actions">
             <button type="button" className="btn btn-deposit" disabled={!vaultOpen || vaultBusy}
               onClick={() => moveVault('in')}>DEPOSITA</button>
             <button type="button" className="btn btn-withdraw" disabled={!vaultOpen || vaultBusy}
@@ -1144,6 +1274,7 @@ function Missioni(props: GameProps) {
       d.history.unshift({ game: 'Missioni', text: `${title} +${fmt(reward)}`, delta: reward, at: Date.now() });
       d.history = d.history.slice(0, 40);
     });
+    sfx.chaChing();
     props.celebrate(reward);
     props.toast(`Missione riscossa: +${fmt(reward)} coins!`);
   };

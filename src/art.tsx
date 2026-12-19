@@ -8,7 +8,7 @@ import type { CSSProperties, ReactNode } from 'react';
 
 export type IconName =
   | 'home' | 'slot' | 'coins' | 'target' | 'profile' | 'trophy' | 'chart'
-  | 'gift' | 'flame' | 'lock' | 'mail' | 'key' | 'check' | 'crown' | 'gem'
+  | 'gift' | 'flame' | 'lock' | 'unlock' | 'mail' | 'key' | 'check' | 'crown' | 'gem'
   | 'dice' | 'cards' | 'roulette' | 'bingo' | 'keno' | 'plinko' | 'coin'
   | 'vault' | 'wheel' | 'star' | 'bell';
 
@@ -299,6 +299,23 @@ export function Icon({
           <circle cx="34.5" cy="24.5" r="1.5" fill="#8a4d00" />
           <circle cx="13.5" cy="39.5" r="1.5" fill="#8a4d00" />
           <circle cx="34.5" cy="39.5" r="1.5" fill="#8a4d00" />
+        </g>
+      );
+      break;
+    case 'unlock':
+      body = (
+        <g>
+          <path d="M14 22 L14 16 Q14 6 24 6 Q32.5 6 33.8 13.5" fill="none" stroke={`url(#${p}-silver)`} strokeWidth="5.4" strokeLinecap="round" />
+          <circle cx="34.2" cy="15.5" r="3" fill={`url(#${p}-silver)`} stroke="#5b6a82" strokeWidth="1" />
+          <rect x="9" y="20" width="30" height="24" rx="6" fill={`url(#${p}-green)`} stroke="#065f2e" strokeWidth="1.6" />
+          <rect x="9" y="20" width="30" height="8" rx="4" fill="#fff" opacity="0.3" />
+          <circle cx="24" cy="30" r="4.4" fill="#052e16" />
+          <path d="M22.2 32.5 L25.8 32.5 L27 39.5 L21 39.5 Z" fill="#052e16" />
+          <circle cx="13.5" cy="24.5" r="1.5" fill="#065f2e" />
+          <circle cx="34.5" cy="24.5" r="1.5" fill="#065f2e" />
+          <circle cx="13.5" cy="39.5" r="1.5" fill="#065f2e" />
+          <circle cx="34.5" cy="39.5" r="1.5" fill="#065f2e" />
+          <Spark x={42} y={26} s={3.4} fill="#ffe066" />
         </g>
       );
       break;
@@ -1269,46 +1286,47 @@ export function FloatingCoins({ count = 10 }: { count?: number }) {
    - .vault-svg-wheel  : maniglione che gira quando aperta / in movimento
    - .vault-svg-bolts  : chiavistelli radiali che si ritraggono da aperta
    - .vault-svg-lights : 3 spie (rosse chiusa / verdi aperta)
-   Lo sfondo/interno è gestito dal CSS del contenitore.
+   Props phase/lights/boltsIn/wheelDeg guidano la sequenza a fasi;
+   tutte le animazioni vivono in styles.css (niente <style> inline).
    ============================================================ */
 
-export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
+export type VaultPhaseArt = 'locked' | 'unlocking' | 'opening' | 'open' | 'closing' | 'locking';
+
+export function VaultArt({ open, busy, phase, lights, boltsIn, wheelDeg }: {
+  open: boolean;
+  busy: boolean;
+  /** Fase corrente: guida animazioni porta (overshoot/sbattuta) via CSS. */
+  phase?: VaultPhaseArt;
+  /** Spie verdi accese 0-3 (le altre rosse). Default: 3 se open, 0 se chiusa. */
+  lights?: number;
+  /** Chiavistelli ritratti (default: segue open). Ritrazione CSS sfalsata. */
+  boltsIn?: boolean;
+  /** Rotazione cumulativa maniglione in gradi (default: 720 se open). */
+  wheelDeg?: number;
+}) {
   const p = useUid();
   const boltAngles = [0, 45, 90, 135, 180, 225, 270, 315];
   const rivetAngles = Array.from({ length: 16 }, (_, i) => i * 22.5);
   const spokeAngles = [0, 60, 120, 180, 240, 300];
-  const lightColor = open ? '#2ee66b' : '#ff3b4e';
-  const lightGlow = open ? '#baffd9' : '#ffc2c9';
+  const greenLights = lights ?? (open ? 3 : 0);
+  const boltsRetracted = boltsIn ?? open;
+  const wheelRotation = wheelDeg ?? (open ? 720 : 0);
 
   return (
     <svg
       viewBox="0 0 120 120"
-      className={`vault-svg ${open ? 'vault-svg-open' : ''} ${busy ? 'vault-svg-busy' : ''}`}
+      className={`vault-svg ${open ? 'vault-svg-open' : ''} ${busy ? 'vault-svg-busy' : ''} ${phase ? `vault-svg-phase-${phase}` : ''}`}
       role="img"
       aria-label={open ? 'Cassaforte aperta' : 'Cassaforte chiusa'}
       focusable="false"
     >
       <Defs p={p} />
-      <style>{`
-        .vault-svg-door{transform-box:fill-box;transform-origin:left center;transition:transform 1.15s cubic-bezier(.22,1,.36,1)}
-        .vault-svg-open .vault-svg-door{transform:perspective(620px) rotateY(-112deg)}
-        .vault-svg-wheel{transform-box:fill-box;transform-origin:center;transition:transform 1.15s cubic-bezier(.22,1,.36,1)}
-        .vault-svg-open .vault-svg-wheel{transform:rotate(720deg)}
-        .vault-svg-busy:not(.vault-svg-open) .vault-svg-wheel{transform:rotate(-360deg)}
-        .vault-svg-bolts{transform-box:fill-box;transform-origin:center}
-        .vault-bolt{transition:transform .8s cubic-bezier(.22,1,.36,1)}
-        .vault-svg-open .vault-bolt{transform:translateY(8px)}
-        .vault-svg-lights{transform-box:fill-box;transform-origin:center}
-        .vault-svg-busy .vault-light{animation:vault-light-blink .45s ease-in-out infinite alternate}
-        .vault-svg-busy .vault-light-2{animation-delay:.15s}
-        .vault-svg-busy .vault-light-3{animation-delay:.3s}
-        @keyframes vault-light-blink{from{opacity:.25}to{opacity:1}}
-      `}</style>
 
-      {/* telaio esterno fisso */}
+      {/* telaio esterno fisso: anello circolare coerente con l'interno */}
+      <circle cx="60" cy="60" r="57.5" fill="none" stroke="#0b1220" strokeWidth="2.4" />
       <circle cx="60" cy="60" r="54" fill="none" stroke={`url(#${p}-steel)`} strokeWidth="7" />
-      <circle cx="60" cy="60" r="57.5" fill="none" stroke="#0b1220" strokeWidth="2" />
-      <circle cx="60" cy="60" r="50.5" fill="none" stroke="#ffd23f" strokeOpacity="0.8" strokeWidth="1.6" />
+      <circle cx="60" cy="60" r="50.5" fill="none" stroke="#ffd23f" strokeOpacity="0.85" strokeWidth="1.6" />
+      <circle cx="60" cy="60" r="49.2" fill="none" stroke="#000000" strokeOpacity="0.45" strokeWidth="2.2" />
       {rivetAngles.map((a) => (
         <g key={a}>
           <circle
@@ -1334,25 +1352,42 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
       <circle cx="7" cy="41.5" r="2" fill="#7a4a00" />
       <circle cx="7" cy="78.5" r="2" fill="#7a4a00" />
 
-      {/* porta corazzata (ruota in 3D da aperta) */}
+      {/* porta corazzata (ruota in 3D da aperta, cerniera a sinistra) */}
       <g
         className="vault-svg-door"
         style={{ transformBox: 'fill-box', transformOrigin: 'left center' } satisfies CSSProperties}
       >
+        {/* spessore/bordo: disco scuro leggermente spostato, visibile da aperta */}
+        <circle cx="58.2" cy="60" r="50" fill="#111827" stroke="#000000" strokeWidth="1.6" />
         <circle cx="60" cy="60" r="50" fill={`url(#${p}-steel)`} stroke="#0b1220" strokeWidth="2.2" />
         <circle cx="60" cy="60" r="45.5" fill={`url(#${p}-dark)`} stroke={`url(#${p}-gold)`} strokeWidth="2.4" />
-        <circle cx="60" cy="60" r="41" fill="none" stroke="#8d9bb3" strokeOpacity="0.4" strokeWidth="1.4" strokeDasharray="4 3.4" />
+        {/* faccia interna: anelli e nervature simmetriche, leggibili anche
+            specchiate quando la porta è aperta oltre i 90° */}
+        <circle cx="60" cy="60" r="41" fill="none" stroke="#8d9bb3" strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="4 3.4" />
+        <circle cx="60" cy="60" r="36.5" fill="none" stroke="#ffd23f" strokeOpacity="0.28" strokeWidth="3.2" />
+        {boltAngles.map((a) => (
+          <path
+            key={`rib-${a}`}
+            d="M60 60 L60 24"
+            stroke="#8d9bb3"
+            strokeOpacity="0.22"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            transform={`rotate(${a + 22.5} 60 60)`}
+          />
+        ))}
         <ellipse cx="40" cy="30" rx="24" ry="11" fill="#ffffff" opacity="0.13" transform="rotate(-28 40 30)" />
         <ellipse cx="84" cy="94" rx="18" ry="8" fill="#38e1ff" opacity="0.1" transform="rotate(-28 84 94)" />
 
-        {/* chiavistelli radiali */}
-        <g
-          className="vault-svg-bolts"
-          style={{ transformBox: 'fill-box', transformOrigin: 'center' } satisfies CSSProperties}
-        >
-          {boltAngles.map((a) => (
+        {/* chiavistelli radiali: translate verso il centro (radiale vero,
+            il gruppo è ruotato), sfalsati con transition-delay per indice */}
+        <g className="vault-svg-bolts">
+          {boltAngles.map((a, i) => (
             <g key={a} transform={`rotate(${a} 60 60)`}>
-              <g className="vault-bolt">
+              <g
+                className={`vault-bolt ${boltsRetracted ? 'vault-bolt-in' : ''}`}
+                style={{ transitionDelay: `${(boltsRetracted ? i : 7 - i) * 60}ms` }}
+              >
                 <rect x="55.4" y="8.5" width="9.2" height="15" rx="3" fill={`url(#${p}-silver)`} stroke="#1e293b" strokeWidth="1.2" />
                 <rect x="57.6" y="10.5" width="3" height="11" rx="1.5" fill="#ffffff" opacity="0.65" />
                 <circle cx="60" cy="20.5" r="1.9" fill="#334155" />
@@ -1374,10 +1409,14 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
           />
         ))}
 
-        {/* maniglione a ruota dorato */}
+        {/* maniglione a ruota dorato: rotazione cumulativa ±720° */}
         <g
           className="vault-svg-wheel"
-          style={{ transformBox: 'fill-box', transformOrigin: 'center' } satisfies CSSProperties}
+          style={{
+            transformBox: 'fill-box',
+            transformOrigin: 'center',
+            transform: `rotate(${wheelRotation}deg)`,
+          } satisfies CSSProperties}
         >
           {spokeAngles.map((a) => (
             <g key={a} transform={`rotate(${a} 60 60)`}>
@@ -1393,19 +1432,25 @@ export function VaultArt({ open, busy }: { open: boolean; busy: boolean }) {
           <path d="M60 55.4 L61.5 58.9 L65.2 59.1 L62.3 61.3 L63.2 64.9 L60 62.9 L56.8 64.9 L57.7 61.3 L54.8 59.1 L58.5 58.9 Z" fill="#ffd94d" />
         </g>
 
-        {/* spie di stato */}
-        <g
-          className="vault-svg-lights"
-          style={{ transformBox: 'fill-box', transformOrigin: 'center' } satisfies CSSProperties}
-        >
+        {/* spie di stato: verdi accese per indice, le altre rosse */}
+        <g className="vault-svg-lights">
           <rect x="42" y="94.5" width="36" height="11" rx="5.5" fill="#0b1220" stroke="#8d9bb3" strokeOpacity="0.6" strokeWidth="1.1" />
-          {[50, 60, 70].map((x, i) => (
-            <g key={x} className={`vault-light vault-light-${i + 1}`}>
-              <circle cx={x} cy="100" r="4.6" fill={lightColor} opacity="0.28" />
-              <circle cx={x} cy="100" r="3.1" fill={lightColor} stroke={lightGlow} strokeWidth="1" />
-              <circle cx={x - 1} cy="98.9" r="1" fill="#ffffff" opacity="0.9" />
-            </g>
-          ))}
+          {[50, 60, 70].map((x, i) => {
+            const on = i < greenLights;
+            return (
+              <g key={x} className={`vault-light vault-light-${i + 1} ${on ? 'vault-light-on' : 'vault-light-off'}`}>
+                <circle cx={x} cy="100" r="4.8" fill={on ? '#2ee66b' : '#ff3b4e'} opacity={on ? 0.4 : 0.25} />
+                <circle
+                  cx={x} cy="100" r="3.1"
+                  fill={on ? '#2ee66b' : '#ff3b4e'}
+                  stroke={on ? '#baffd9' : '#ffc2c9'}
+                  strokeWidth="1"
+                  style={{ transition: 'fill 0.25s ease, stroke 0.25s ease' }}
+                />
+                <circle cx={x - 1} cy="98.9" r="1" fill="#ffffff" opacity="0.9" />
+              </g>
+            );
+          })}
         </g>
       </g>
     </svg>

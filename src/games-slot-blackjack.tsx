@@ -4,6 +4,7 @@ import type { GameProps } from './common';
 import { ChipRow, placeBet, settle, shuffled, sleep } from './common';
 import { Bulbs, Icon, SlotSymbol } from './art';
 import { fmt } from './state';
+import { sfx } from './sound';
 import './styles-slot-blackjack.css';
 
 /* ============================================================
@@ -82,7 +83,9 @@ export function SlotGame(props: GameProps) {
     window.clearTimeout(leverTimer.current);
     leverTimer.current = window.setTimeout(() => setLeverPulled(false), 640);
     setMsg(isFree ? `Giro gratis ×2! (${props.state.freeSpins} rimasti)` : 'Rulli in movimento…');
-    props.playTone(220, 0.15, 'square');
+    // Leva meccanica + fruscio rulli (SPIN, leva e AUTO passano tutti di qui).
+    sfx.lever();
+    window.setTimeout(() => sfx.reelWhoosh(), 160);
     props.buzz(30);
 
     const final: SymId[][] = Array.from({ length: 5 }, () =>
@@ -93,16 +96,24 @@ export function SlotGame(props: GameProps) {
     const fast = turboRef.current;
     stoppedRef.current = 0;
     setStopped(0);
+    let lastTickSound = 0;
     const tick = setInterval(() => {
       setGrid((g) => g.map((c, i) =>
         i < stoppedRef.current ? c : [drawSymbol(), drawSymbol(), drawSymbol()]));
+      // Ticchettio rulli: throttle ~95ms, rallenta man mano che i rulli si fermano.
+      const now = performance.now();
+      const gap = 95 + stoppedRef.current * 28;
+      if (stoppedRef.current < 5 && now - lastTickSound >= gap) {
+        lastTickSound = now;
+        sfx.reelTick();
+      }
     }, 75);
     for (let col = 0; col < 5; col++) {
       await sleep(col === 0 ? (fast ? 320 : 620) : (fast ? 130 : 300));
       stoppedRef.current = col + 1;
       setStopped(col + 1);
       setGrid((g) => g.map((c, i) => (i <= col ? final[i] : c)));
-      props.playTone(500 + col * 90, 0.08, 'triangle');
+      sfx.reelStop(col);
       props.buzz(15);
     }
     clearInterval(tick);
@@ -154,7 +165,12 @@ export function SlotGame(props: GameProps) {
     else if (scatters >= 3) setMsg(`${scatters} Scatter: +${scatters * 3} giri gratis ×2! Vincita ${fmt(payout)}`);
     else if (payout > 0) setMsg(`Hai vinto ${fmt(payout)} coins!`);
     else setMsg('Niente questa volta. Riprova!');
-    if (payout > 0) { props.playTone(880, 0.2, 'triangle'); props.playTone(1320, 0.3, 'triangle', 0.12); }
+    if (scatters >= 3) sfx.scatter();
+    if (payout > 0) {
+      // Monete in proporzione, in coda alla fanfara di celebrate (niente doppione).
+      const coinCount = jackpotHit ? 20 : Math.min(14, 4 + Math.round((payout / Math.max(1, bet)) * 1.5));
+      sfx.coins(coinCount, jackpotHit ? 0.55 : 0.4);
+    }
 
     setSpinning(false);
     busy.current = false;
@@ -176,7 +192,7 @@ export function SlotGame(props: GameProps) {
           type="button"
           className={`sb-turbo ${turbo ? 'sb-turbo-on' : ''}`}
           aria-pressed={turbo}
-          onClick={() => setTurbo((t) => !t)}
+          onClick={() => { setTurbo((t) => !t); sfx.tap(); }}
         >
           <svg viewBox="0 0 24 24" className="sb-bolt" aria-hidden="true" focusable="false">
             <path d="M13 2 L4.5 13.5 L10 13.5 L8.6 22 L19 9.6 L13.4 9.6 Z" fill="currentColor" />
@@ -286,7 +302,7 @@ export function SlotGame(props: GameProps) {
             className="sb-step-btn"
             aria-label="Diminuisci puntata"
             disabled={spinning || bet <= 10}
-            onClick={() => setBet((b) => Math.max(10, b - 10))}
+            onClick={() => { setBet((b) => Math.max(10, b - 10)); sfx.chip(); }}
           >
             −
           </button>
@@ -299,14 +315,14 @@ export function SlotGame(props: GameProps) {
             className="sb-step-btn"
             aria-label="Aumenta puntata"
             disabled={spinning || bet >= 500}
-            onClick={() => setBet((b) => Math.min(500, b + 10))}
+            onClick={() => { setBet((b) => Math.min(500, b + 10)); sfx.chip(); }}
           >
             +
           </button>
         </div>
       </div>
 
-      <ChipRow value={bet} onChange={setBet} disabled={spinning} />
+      <ChipRow value={bet} onChange={(v) => { setBet(v); sfx.chip(); }} disabled={spinning} />
 
       <div className="sb-slot-actions">
         <button
@@ -329,7 +345,7 @@ export function SlotGame(props: GameProps) {
           type="button"
           className="sb-btn sb-btn-maxbet"
           disabled={spinning}
-          onClick={() => setBet(500)}
+          onClick={() => { setBet(500); sfx.chipStack(3); }}
         >
           MAX BET
         </button>
@@ -577,7 +593,7 @@ function Shoe() {
   );
 }
 
-/* ---------- Pila di fiches laterale ---------- */
+/* ---------- Fiches: composizione, pila reale, vassoio, voli ---------- */
 
 const CHIP_COLORS: Array<[number, string]> = [
   [1000, 'sb-chipc-1000'],
@@ -594,34 +610,221 @@ function chipColorClass(amount: number): string {
   return 'sb-chipc-10';
 }
 
-function ChipPile({
-  amount, label, side, tone,
+/** Scompone un importo in fiches standard (85 -> [50,25,10], 1000 -> [1000]). */
+function composeChips(amount: number): number[] {
+  const denoms = [1000, 500, 250, 100, 50, 25, 10];
+  const out: number[] = [];
+  let rest = Math.max(0, Math.round(amount));
+  for (const d of denoms) {
+    while (rest >= d) { out.push(d); rest -= d; }
+  }
+  if (rest > 0) out.push(rest);
+  return out.length ? out : [10];
+}
+
+const sumChips = (chips: number[]) => chips.reduce((a, c) => a + c, 0);
+
+interface Pt { x: number; y: number }
+const centerOf = (el: Element | null | undefined): Pt | null => {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+};
+/** Punto di atterraggio sulla pila (centro della base). */
+const pilePointOf = (el: Element | null | undefined): Pt | null => {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + 25 };
+};
+
+interface Flyer {
+  id: number; value: number;
+  x: number; y: number; dx: number; dy: number;
+  arc: number; delay: number; dur: number;
+}
+
+interface FlyOpts { delay?: number; dur?: number; arc?: number }
+
+/**
+ * Fiches volanti in overlay sulla sezione: arco + capriola 3D ~0.56s,
+ * atterraggio con rimbalzo. Coordinate misurate con getBoundingClientRect,
+ * nessun layout shift (overlay assoluto, pointer-events none).
+ */
+function useChipFlights() {
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  const [flyers, setFlyers] = useState<Flyer[]>([]);
+  const idRef = useRef(1);
+
+  const fly = (from: Pt | null, to: Pt | null, value: number, opts: FlyOpts = {}) => {
+    const layer = layerRef.current;
+    if (!layer || !from || !to) return;
+    const r = layer.getBoundingClientRect();
+    const f: Flyer = {
+      id: idRef.current++,
+      value,
+      x: from.x - r.left,
+      y: from.y - r.top,
+      dx: to.x - from.x,
+      dy: to.y - from.y,
+      arc: opts.arc ?? 72,
+      delay: opts.delay ?? 0,
+      dur: opts.dur ?? 560,
+    };
+    setFlyers((prev) => [...prev.slice(-28), f]);
+    window.setTimeout(
+      () => setFlyers((prev) => prev.filter((x) => x.id !== f.id)),
+      f.delay + f.dur + 140,
+    );
+  };
+
+  /** Più fiches in sequenza sfalsata (pagamenti, MAX, raddoppio). */
+  const flyMany = (from: Pt | null, to: Pt | null, values: number[], opts: FlyOpts = {}) => {
+    values.slice(0, 6).forEach((v, i) => {
+      fly(from, to, v, {
+        ...opts,
+        delay: (opts.delay ?? 0) + i * 80,
+        arc: (opts.arc ?? 72) + i * 7,
+      });
+    });
+  };
+
+  return { layerRef, flyers, fly, flyMany };
+}
+
+function FlyLayer({
+  flyers, layerRef,
 }: {
+  flyers: Flyer[];
+  layerRef: React.MutableRefObject<HTMLDivElement | null>;
+}) {
+  return (
+    <div className="sb-fly-layer" ref={layerRef} aria-hidden="true">
+      {flyers.map((f) => (
+        <span
+          key={f.id}
+          className="sb-flyer"
+          style={{
+            left: `${f.x}px`,
+            top: `${f.y}px`,
+            '--sb-dx': `${f.dx}px`,
+            '--sb-dy': `${f.dy}px`,
+            '--sb-arc': `${f.arc}px`,
+            animationDuration: `${f.dur}ms`,
+            animationDelay: `${f.delay}ms`,
+          } as CSSProperties}
+        >
+          <span
+            className={`sb-fly-chip ${chipColorClass(f.value)}`}
+            style={{ animationDuration: `${f.dur}ms`, animationDelay: `${f.delay}ms` } as CSSProperties}
+          >
+            {f.value}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Segna da quale indice le fiches della pila "atterrano" in ritardo (fine volo). */
+interface LandMark { id: string; from: number; key: number }
+
+function ChipPile({
+  chips, amount, label, side, tone, variant, onTap, pileRef, gone, landFrom,
+}: {
+  /** Fiches reali nella pila, nell'ordine in cui sono state messe. */
+  chips: number[];
   amount: number;
   label: string;
   side: 'left' | 'right';
   tone: 'gold' | 'cyan';
+  variant?: 'main' | 'split-1' | 'split-2';
+  onTap?: () => void;
+  pileRef?: (el: HTMLElement | null) => void;
+  gone?: boolean;
+  /** Indice da cui animare l'atterraggio (sincronizzato col volo). */
+  landFrom?: number | null;
 }) {
-  const layers = amount >= 500 ? 5 : amount >= 250 ? 4 : amount >= 100 ? 4 : amount >= 50 ? 3 : 3;
-  return (
-    <div
-      className={`sb-pile sb-pile-${side}`}
-      aria-label={`${label}: ${fmt(amount)}`}
-    >
-      <div className="sb-pile-base" aria-hidden="true">
-        <div key={amount} className="sb-pile-stack">
-          {Array.from({ length: layers }, (_, i) => (
+  const count = chips.length;
+  // Offset ridotto se tante fiches: altezza totale sempre cappata.
+  const offset = count <= 1 ? 0 : Math.min(5, 29 / (count - 1));
+  const cls = [
+    'sb-pile', `sb-pile-${side}`,
+    variant && variant !== 'main' ? `sb-pile-${variant}` : '',
+    onTap ? 'sb-pile-tappable' : '',
+    gone ? 'sb-pile-gone' : '',
+  ].join(' ');
+  const inner = (
+    <>
+      <span className="sb-pile-base" aria-hidden="true">
+        <span className="sb-pile-stack">
+          {chips.map((v, i) => (
             <span
-              key={i}
-              className={`sb-pile-chip ${chipColorClass(amount)}`}
-              style={{ bottom: `${i * 5}px` } as CSSProperties}
-            />
+              key={`${i}-${v}`}
+              className={[
+                'sb-pile-chip', chipColorClass(v),
+                landFrom != null && i >= landFrom ? 'sb-pile-chip-land' : '',
+              ].join(' ')}
+              style={{
+                bottom: `${i * offset}px`,
+                zIndex: i + 1,
+                ...(landFrom != null && i >= landFrom
+                  ? { animationDelay: `${430 + (i - landFrom) * 80}ms` }
+                  : {}),
+              } as CSSProperties}
+            >
+              {i === count - 1 && <span className="sb-pile-chip-value">{v}</span>}
+            </span>
           ))}
-        </div>
-      </div>
-      <span className={`sb-pile-label sb-pile-label-${tone}`}>
-        {label} {fmt(amount)}
+        </span>
       </span>
+      <span className={`sb-pile-label sb-pile-label-${tone}`}>
+        <span className="sb-pile-label-text">{label}</span>
+        <strong>{fmt(amount)}</strong>
+      </span>
+    </>
+  );
+  if (onTap) {
+    return (
+      <button
+        type="button"
+        className={cls}
+        ref={pileRef}
+        onClick={onTap}
+        aria-label={`${label}: ${fmt(amount)}. Tocca per togliere l'ultima fiche`}
+      >
+        {inner}
+      </button>
+    );
+  }
+  return (
+    <div className={cls} ref={pileRef} aria-label={`${label}: ${fmt(amount)}`}>
+      {inner}
+    </div>
+  );
+}
+
+/** Vassoio fiches: ogni tocco AGGIUNGE la fiche alla puntata (volo verso la pila). */
+function ChipTray({
+  chips, onAdd, registerRef,
+}: {
+  chips: number[];
+  onAdd: (value: number, el: HTMLButtonElement) => void;
+  registerRef: (value: number, el: HTMLButtonElement | null) => void;
+}) {
+  return (
+    <div className="chip-row sb-tray" role="group" aria-label="Aggiungi fiches alla puntata">
+      {chips.map((c) => (
+        <button
+          key={c}
+          type="button"
+          ref={(el) => registerRef(c, el)}
+          className={`chip chip-${c} sb-tray-chip`}
+          aria-label={`Aggiungi fiche da ${c}`}
+          onClick={(e) => onAdd(c, e.currentTarget)}
+        >
+          <span>{c}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -629,22 +832,67 @@ function ChipPile({
 /* ---------- Tavolo feltro ---------- */
 
 function BjTable({
-  children, betAmount, payAmount, showBot,
+  children, betChips, betLabel = 'PUNTATA', betAmount, payAmount, showBot,
+  secondChips, secondAmount, onPileTap, pileRef, secondPileRef, payPileRef,
+  tableRef, pileGone, landMark,
 }: {
   children: React.ReactNode;
+  betChips: number[];
+  betLabel?: string;
   betAmount: number;
   payAmount: number;
   showBot?: boolean;
+  secondChips?: number[] | null;
+  secondAmount?: number;
+  onPileTap?: () => void;
+  pileRef?: (el: HTMLElement | null) => void;
+  secondPileRef?: (el: HTMLElement | null) => void;
+  payPileRef?: (el: HTMLElement | null) => void;
+  tableRef?: (el: HTMLElement | null) => void;
+  pileGone?: boolean;
+  landMark?: LandMark | null;
 }) {
+  const split = !!secondChips;
   return (
     <div className="sb-table-wrap">
-      <div className="sb-table">
+      <div className="sb-table" ref={tableRef}>
         <span className="sb-table-ring" aria-hidden="true" />
         <span className="sb-table-center" aria-hidden="true" />
         {showBot && <BotCroupier />}
         <Shoe />
-        <ChipPile amount={betAmount} label="PUNTATA" side="left" tone="cyan" />
-        <ChipPile amount={payAmount} label="PAGA" side="right" tone="gold" />
+        <ChipPile
+          chips={betChips}
+          amount={betAmount}
+          label={split ? 'MANO 1' : betLabel}
+          side="left"
+          tone="cyan"
+          variant={split ? 'split-1' : 'main'}
+          onTap={onPileTap}
+          pileRef={pileRef}
+          gone={pileGone}
+          landFrom={landMark && (landMark.id === 'bet' || landMark.id === 'hand0') ? landMark.from : null}
+        />
+        {split && (
+          <ChipPile
+            chips={secondChips}
+            amount={secondAmount ?? sumChips(secondChips)}
+            label="MANO 2"
+            side="left"
+            tone="cyan"
+            variant="split-2"
+            pileRef={secondPileRef}
+            gone={pileGone}
+            landFrom={landMark && landMark.id === 'hand1' ? landMark.from : null}
+          />
+        )}
+        <ChipPile
+          chips={composeChips(payAmount)}
+          amount={payAmount}
+          label="PAGA"
+          side="right"
+          tone="gold"
+          pileRef={payPileRef}
+        />
         <div className="sb-table-hands">{children}</div>
       </div>
     </div>
@@ -654,34 +902,22 @@ function BjTable({
 /* ---------- Riga puntata Min / importo / MAX ---------- */
 
 function BetAdjustRow({
-  bet, setBet, min, max, disabled,
+  bet, onMin, onMax,
 }: {
   bet: number;
-  setBet: (v: number) => void;
-  min: number;
-  max: number;
-  disabled?: boolean;
+  onMin: () => void;
+  onMax: () => void;
 }) {
   return (
     <div className="sb-bet-row">
-      <button
-        type="button"
-        className="sb-bet-mini"
-        disabled={disabled}
-        onClick={() => setBet(min)}
-      >
+      <button type="button" className="sb-bet-mini" onClick={onMin}>
         Min
       </button>
       <span className="sb-bet-amount">
         <span className="sb-bet-amount-label">PUNTATA</span>
         <strong>{fmt(bet)}</strong>
       </span>
-      <button
-        type="button"
-        className="sb-bet-mini"
-        disabled={disabled}
-        onClick={() => setBet(max)}
-      >
+      <button type="button" className="sb-bet-mini" onClick={onMax}>
         MAX
       </button>
     </div>
@@ -720,7 +956,91 @@ type BjPhase = 'bet' | 'player' | 'dealer' | 'done';
 
 export function BlackjackGame(props: GameProps) {
   const [mode, setMode] = useState<'bot' | 'duo'>('bot');
-  const [bet, setBet] = useState(50);
+  // Puntata additiva: lista delle fiches messe sul tavolo, totale = somma.
+  const [betChips, setBetChips] = useState<number[]>([50]);
+  const bet = sumChips(betChips);
+  const [handChips, setHandChips] = useState<[number[], number[]]>([[], []]);
+  const [landMark, setLandMark] = useState<LandMark | null>(null);
+  const [settleAnim, setSettleAnim] = useState<'win' | 'lose' | 'push' | null>(null);
+  const flights = useChipFlights();
+  const trayRefs = useRef(new Map<number, HTMLButtonElement>());
+  const pileRef = useRef<HTMLElement | null>(null);
+  const secondPileRef = useRef<HTMLElement | null>(null);
+  const payPileRef = useRef<HTMLElement | null>(null);
+  const tableRef = useRef<HTMLElement | null>(null);
+  const landTimer = useRef<number | undefined>(undefined);
+  const handChipsRef = useRef<[number[], number[]]>([[], []]);
+  handChipsRef.current = handChips;
+
+  const markLand = (id: string, from: number) => {
+    const key = Date.now();
+    setLandMark({ id, from, key });
+    window.clearTimeout(landTimer.current);
+    landTimer.current = window.setTimeout(
+      () => setLandMark((m) => (m && m.key === key ? null : m)), 1400);
+  };
+  const trayPoint = (value: number): Pt | null =>
+    centerOf(trayRefs.current.get(value)) ?? centerOf(trayRefs.current.get(10));
+  const bankPoint = (): Pt | null => {
+    const t = tableRef.current?.getBoundingClientRect();
+    return t ? { x: t.left + t.width / 2, y: t.top + 34 } : null;
+  };
+  const playerPoint = (): Pt | null => {
+    const t = tableRef.current?.getBoundingClientRect();
+    return t ? { x: t.left + t.width / 2, y: t.bottom + 66 } : null;
+  };
+
+  /* --- Puntata additiva (fase bet/done) --- */
+  const addChip = (value: number, el: HTMLButtonElement) => {
+    if (bet + value > 1000) {
+      props.toast('Puntata massima 1.000: fiche non aggiunta.');
+      sfx.error(); props.buzz(70); return;
+    }
+    if (bet + value > props.state.balance) {
+      props.toast('Saldo insufficiente per aggiungere questa fiche.');
+      sfx.error(); props.buzz(70); return;
+    }
+    markLand('bet', betChips.length);
+    setBetChips((prev) => [...prev, value]);
+    flights.fly(centerOf(el), pilePointOf(pileRef.current), value);
+    sfx.chip(0.5);
+    window.setTimeout(() => props.buzz(18), 500);
+  };
+
+  const removeLastChip = () => {
+    if (betChips.length <= 1) {
+      props.toast('Resta almeno una fiche sul tavolo (Min per tornare a 10).');
+      sfx.error(); props.buzz(60); return;
+    }
+    const last = betChips[betChips.length - 1];
+    setBetChips((prev) => prev.slice(0, -1));
+    flights.fly(pilePointOf(pileRef.current), trayPoint(last), last, { arc: 56 });
+    sfx.chip(0.48);
+    window.setTimeout(() => props.buzz(14), 480);
+  };
+
+  const betMin = () => {
+    if (betChips.length === 1 && betChips[0] === 10) { sfx.tap(); return; }
+    markLand('bet', 0);
+    setBetChips([10]);
+    flights.fly(trayPoint(10), pilePointOf(pileRef.current), 10);
+    sfx.chip(0.5);
+  };
+
+  const betMax = () => {
+    const target = Math.min(1000, Math.floor(props.state.balance / 10) * 10);
+    if (target < 10) {
+      props.toast('Saldo insufficiente per puntare.');
+      sfx.error(); props.buzz(70); return;
+    }
+    const chips = composeChips(target);
+    markLand('bet', 0);
+    setBetChips(chips);
+    chips.slice(0, 6).forEach((v, i) => {
+      flights.fly(trayPoint(v), pilePointOf(pileRef.current), v, { delay: i * 80, arc: 72 + i * 7 });
+    });
+    sfx.chipStack(Math.min(5, chips.length));
+  };
   const [phase, setPhase] = useState<BjPhase>('bet');
   const [deck, setDeck] = useState<Card[]>([]);
   const [player, setPlayer] = useState<Card[]>([]);
@@ -739,16 +1059,54 @@ export function BlackjackGame(props: GameProps) {
     return deckRef.current.pop()!;
   };
 
+  /** Animazione fiches di fine mano (non bloccante, ~0.7s). */
+  const animateSettle = (
+    kind: 'win' | 'lose' | 'push',
+    wagered: number,
+    payout: number,
+    piles: number[][],
+  ) => {
+    setSettleAnim(kind);
+    window.setTimeout(() => setSettleAnim(null), 1500);
+    if (kind === 'win') {
+      // Pagamento: dal banco alla pila PAGA, poi verso il giocatore.
+      const payChips = composeChips(Math.max(10, payout - wagered));
+      flights.flyMany(bankPoint(), pilePointOf(payPileRef.current), payChips, { dur: 620, arc: 54 });
+      flights.flyMany(pilePointOf(payPileRef.current), playerPoint(), payChips,
+        { dur: 620, arc: 64, delay: 680 });
+      sfx.coins(Math.min(16, 6 + Math.round((payout - wagered) / 60)), 0.65);
+    } else if (kind === 'lose') {
+      // Le pile volano verso il banco e spariscono.
+      flights.flyMany(pilePointOf(pileRef.current), bankPoint(),
+        piles[0].length ? piles[0] : composeChips(wagered), { dur: 700, arc: 60 });
+      if (piles[1]?.length) {
+        flights.flyMany(pilePointOf(secondPileRef.current), bankPoint(), piles[1],
+          { dur: 700, arc: 66, delay: 90 });
+      }
+      sfx.chipStack(3);
+    } else {
+      // Pareggio: la pila torna verso il giocatore.
+      flights.flyMany(pilePointOf(pileRef.current), playerPoint(),
+        piles[0].length ? piles[0] : composeChips(wagered), { dur: 700, arc: 58 });
+      if (piles[1]?.length) {
+        flights.flyMany(pilePointOf(secondPileRef.current), playerPoint(), piles[1],
+          { dur: 700, arc: 64, delay: 90 });
+      }
+      sfx.chip(0.55);
+    }
+  };
+
   const finishHand = async (playerHands: Card[][], bets: [number, number], dealerCards: Card[]) => {
     setPhase('dealer');
     setMsg('Il banco scopre le carte…');
     let d = [...dealerCards];
     setDealer(d);
+    sfx.card();
     await sleep(700);
     while (handValue(d).total < 17) {
       d = [...d, draw()];
       setDealer(d);
-      props.playTone(400, 0.1, 'triangle');
+      sfx.card();
       await sleep(650);
     }
     const dv = handValue(d).total;
@@ -769,23 +1127,27 @@ export function BlackjackGame(props: GameProps) {
     });
     settle(props, 'blackjack', 'Blackjack', wagered, payout, parts.join(' · '));
     setLastPayout(payout);
-    setResult(payout > wagered ? 'win' : payout === wagered ? 'push' : 'lose');
+    const kind = payout > wagered ? 'win' : payout === wagered ? 'push' : 'lose';
+    setResult(kind);
+    animateSettle(kind, wagered, payout, handChipsRef.current);
     setMsg(`${parts.join(' · ')} — Banco ${dv > 21 ? 'sballa (' + dv + ')' : dv}. ${payout > wagered ? `+${fmt(payout - wagered)} coins!` : payout === wagered ? 'Puntata restituita.' : 'Hai perso la puntata.'}`);
     setPhase('done');
   };
 
   const deal = async () => {
-    if (!placeBet(props, bet)) return;
+    if (!placeBet(props, bet)) { sfx.error(); return; }
+    setSettleAnim(null);
     deckRef.current = deck.length > 40 ? deck : newDeck();
     const p = [draw(), draw()];
     const d = [draw(), draw()];
     setDeck(deckRef.current);
     setPlayer(p); setDealer(d); setSplit(null); setActiveHand(0);
     setHandBets([bet, 0]);
+    setHandChips([[...betChips], []]);
     setConfirmEnd(false);
     setLastPayout(0);
     setResult(null);
-    props.playTone(600, 0.08, 'triangle'); props.playTone(700, 0.08, 'triangle', 0.1);
+    [0, 0.18, 0.36, 0.54].forEach((dly) => sfx.card(dly));
     if (handValue(p).total === 21) {
       setMsg('BLACKJACK!');
       await sleep(600);
@@ -813,7 +1175,7 @@ export function BlackjackGame(props: GameProps) {
   const hit = () => {
     const cards = [...currentHand, draw()];
     setCurrentHand(cards);
-    props.playTone(550, 0.08, 'triangle');
+    sfx.card();
     const v = handValue(cards).total;
     if (v > 21) {
       setMsg(`Sballato con ${v}!`);
@@ -827,18 +1189,34 @@ export function BlackjackGame(props: GameProps) {
   };
 
   const stand = () => {
+    sfx.tap();
     const hands: [Card[], Card[] | null] = [player, split];
     advance(hands, handBets);
   };
 
   const double = () => {
     const b = handBets[activeHand];
-    if (!placeBet(props, b)) return;
+    if (!placeBet(props, b)) { sfx.error(); return; }
     const bets: [number, number] = [...handBets];
     bets[activeHand] = b * 2;
     setHandBets(bets);
+    // Fiches aggiuntive pari alla puntata della mano volano sulla sua pila.
+    const extra = composeChips(b);
+    const targetRef = activeHand === 1 ? secondPileRef : pileRef;
+    markLand(activeHand === 1 ? 'hand1' : 'hand0', handChips[activeHand].length);
+    setHandChips((prev) => {
+      const next: [number[], number[]] = [[...prev[0]], [...prev[1]]];
+      next[activeHand] = [...next[activeHand], ...extra];
+      return next;
+    });
+    extra.slice(0, 6).forEach((v, i) => {
+      flights.fly(trayPoint(v) ?? playerPoint(), pilePointOf(targetRef.current), v,
+        { delay: i * 80, arc: 78 + i * 7 });
+    });
+    sfx.chipStack(Math.min(5, extra.length));
     const cards = [...currentHand, draw()];
     setCurrentHand(cards);
+    sfx.card(0.3);
     setMsg(`Raddoppio! Hai ${handValue(cards).total}.`);
     const hands: [Card[], Card[] | null] = activeHand === 0 ? [cards, split] : [player, cards];
     setTimeout(() => advance(hands, bets), 800);
@@ -846,11 +1224,24 @@ export function BlackjackGame(props: GameProps) {
 
   const doSplit = () => {
     if (player.length !== 2 || player[0].value !== player[1].value || split) return;
-    if (!placeBet(props, bet)) return;
+    if (!placeBet(props, bet)) { sfx.error(); return; }
     const h1 = [player[0], draw()];
     const h2 = [player[1], draw()];
     setPlayer(h1); setSplit(h2); setActiveHand(0);
     setHandBets([bet, bet]);
+    // Seconda pila (stessa composizione) vola nella colonna sinistra, sotto la prima.
+    const second = [...handChips[0]];
+    markLand('hand1', 0);
+    setHandChips([handChips[0], second]);
+    const t = tableRef.current?.getBoundingClientRect();
+    const target: Pt | null = t
+      ? { x: t.left + 39, y: t.top + t.height * 0.66 + 6 }
+      : null;
+    second.slice(0, 6).forEach((v, i) => {
+      flights.fly(trayPoint(v) ?? playerPoint(), target, v, { delay: i * 80, arc: 82 + i * 7 });
+    });
+    sfx.chipStack(Math.min(5, second.length));
+    sfx.card(0.25); sfx.card(0.45);
     setMsg(`Diviso! Prima mano: ${handValue(h1).total}.`);
   };
 
@@ -861,10 +1252,18 @@ export function BlackjackGame(props: GameProps) {
       if (refund > 0) {
         props.apply((d) => { d.balance += refund; });
         props.toast(`Partita finita: puntata di ${fmt(refund)} coins restituita.`);
+        flights.flyMany(pilePointOf(pileRef.current), playerPoint(),
+          handChips[0].length ? handChips[0] : composeChips(refund), { dur: 680, arc: 58 });
+        if (handChips[1].length) {
+          flights.flyMany(pilePointOf(secondPileRef.current), playerPoint(), handChips[1],
+            { dur: 680, arc: 64, delay: 90 });
+        }
+        sfx.chip(0.5);
       }
     }
     setPhase('bet'); setPlayer([]); setDealer([]); setSplit(null);
-    setHandBets([0, 0]); setConfirmEnd(false);
+    setHandBets([0, 0]); setHandChips([[], []]); setConfirmEnd(false);
+    setSettleAnim(null);
     setLastPayout(0); setResult(null);
     setMsg('Punta e premi DISTRIBUISCI.');
   };
@@ -873,7 +1272,9 @@ export function BlackjackGame(props: GameProps) {
   const dealerTotal = phase === 'player'
     ? handValue(dealer.slice(0, 1)).total
     : handValue(dealer).total;
-  const tableBet = handBets[0] + handBets[1] || bet;
+  const inHand = phase === 'player' || phase === 'dealer';
+  const tableBet = inHand ? handBets[0] + handBets[1] : bet;
+  const tableChips = inHand ? handChips[0] : betChips;
   const tablePay = phase === 'done' ? lastPayout : tableBet * 2;
   const bjStats = props.state.stats.blackjack;
 
@@ -897,7 +1298,7 @@ export function BlackjackGame(props: GameProps) {
             type="button"
             className={`sb-mode-btn sb-mode-bot ${mode === 'bot' ? 'sb-mode-on' : ''}`}
             aria-pressed={mode === 'bot'}
-            onClick={() => setMode('bot')}
+            onClick={() => { setMode('bot'); sfx.tap(); }}
           >
             Bot
           </button>
@@ -905,7 +1306,7 @@ export function BlackjackGame(props: GameProps) {
             type="button"
             className={`sb-mode-btn sb-mode-duo ${mode === 'duo' ? 'sb-mode-on' : ''}`}
             aria-pressed={mode === 'duo'}
-            onClick={() => setMode('duo')}
+            onClick={() => { setMode('duo'); sfx.tap(); }}
           >
             1v1
           </button>
@@ -926,7 +1327,21 @@ export function BlackjackGame(props: GameProps) {
             </span>
           </div>
 
-          <BjTable betAmount={tableBet} payAmount={tablePay} showBot>
+          <BjTable
+            betChips={tableChips}
+            betAmount={inHand ? handBets[0] : bet}
+            payAmount={tablePay}
+            showBot
+            secondChips={inHand && split ? handChips[1] : null}
+            secondAmount={handBets[1]}
+            onPileTap={phase === 'bet' || phase === 'done' ? removeLastChip : undefined}
+            pileRef={(el) => { pileRef.current = el; }}
+            secondPileRef={(el) => { secondPileRef.current = el; }}
+            payPileRef={(el) => { payPileRef.current = el; }}
+            tableRef={(el) => { tableRef.current = el; }}
+            pileGone={settleAnim === 'lose'}
+            landMark={landMark}
+          >
             <HandGroup
               label="BANCO"
               cards={dealerShown}
@@ -990,11 +1405,14 @@ export function BlackjackGame(props: GameProps) {
           <div className="sb-controls">
             {(phase === 'bet' || phase === 'done') && (
               <>
-                <BetAdjustRow bet={bet} setBet={setBet} min={10} max={1000} />
-                <ChipRow
-                  value={bet}
-                  onChange={setBet}
+                <BetAdjustRow bet={bet} onMin={betMin} onMax={betMax} />
+                <ChipTray
                   chips={[10, 25, 50, 100, 250, 500, 1000]}
+                  onAdd={addChip}
+                  registerRef={(v, el) => {
+                    if (el) trayRefs.current.set(v, el);
+                    else trayRefs.current.delete(v);
+                  }}
                 />
                 <div className="sb-action-row">
                   <button
@@ -1053,6 +1471,7 @@ export function BlackjackGame(props: GameProps) {
               </div>
             )}
           </div>
+          <FlyLayer flyers={flights.flyers} layerRef={flights.layerRef} />
         </>
       )}
     </section>
@@ -1068,7 +1487,17 @@ function BlackjackDuo({ props }: { props: GameProps }) {
   const [step, setStep] = useState<'setup' | 'pass' | 'peek' | 'play' | 'showdown' | 'done'>('setup');
   const [turn, setTurn] = useState<0 | 1>(1);
   const [hands, setHands] = useState<[Card[], Card[]]>([[], []]);
-  const [bet, setBet] = useState(50);
+  // Puntata additiva anche in 1v1: fiches messe, totale = somma (max 250).
+  const [betChips, setBetChips] = useState<number[]>([50]);
+  const bet = sumChips(betChips);
+  const [landMark, setLandMark] = useState<LandMark | null>(null);
+  const [settleAnim, setSettleAnim] = useState<'win' | 'lose' | 'push' | null>(null);
+  const flights = useChipFlights();
+  const trayRefs = useRef(new Map<number, HTMLButtonElement>());
+  const pileRef = useRef<HTMLElement | null>(null);
+  const payPileRef = useRef<HTMLElement | null>(null);
+  const tableRef = useRef<HTMLElement | null>(null);
+  const landTimer = useRef<number | undefined>(undefined);
   const [msg, setMsg] = useState('1.000 chips a testa, ruoli alternati. Le carte restano coperte fino allo showdown!');
   const [revealed, setRevealed] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -1080,8 +1509,82 @@ function BlackjackDuo({ props }: { props: GameProps }) {
   };
   const challenger = (bank === 0 ? 1 : 0) as 0 | 1;
 
+  const markLand = (from: number) => {
+    const key = Date.now();
+    setLandMark({ id: 'bet', from, key });
+    window.clearTimeout(landTimer.current);
+    landTimer.current = window.setTimeout(
+      () => setLandMark((m) => (m && m.key === key ? null : m)), 1400);
+  };
+  const trayPoint = (value: number): Pt | null =>
+    centerOf(trayRefs.current.get(value)) ?? centerOf(trayRefs.current.get(10));
+  const bankPoint = (): Pt | null => {
+    const t = tableRef.current?.getBoundingClientRect();
+    return t ? { x: t.left + t.width / 2, y: t.top + 34 } : null;
+  };
+  const playerPoint = (): Pt | null => {
+    const t = tableRef.current?.getBoundingClientRect();
+    return t ? { x: t.left + t.width / 2, y: t.bottom + 66 } : null;
+  };
+
+  const addChip = (value: number, el: HTMLButtonElement) => {
+    if (bet + value > 250) {
+      props.toast('Puntata massima 250 in 1v1: fiche non aggiunta.');
+      sfx.error(); props.buzz(70); return;
+    }
+    if (bet + value > stacks[challenger]) {
+      props.toast(`${names[challenger]} non ha abbastanza chips per questa fiche.`);
+      sfx.error(); props.buzz(70); return;
+    }
+    markLand(betChips.length);
+    setBetChips((prev) => [...prev, value]);
+    flights.fly(centerOf(el), pilePointOf(pileRef.current), value);
+    sfx.chip(0.5);
+    window.setTimeout(() => props.buzz(18), 500);
+  };
+
+  const removeLastChip = () => {
+    if (betChips.length <= 1) {
+      props.toast('Resta almeno una fiche sul tavolo (Min per tornare a 10).');
+      sfx.error(); props.buzz(60); return;
+    }
+    const last = betChips[betChips.length - 1];
+    setBetChips((prev) => prev.slice(0, -1));
+    flights.fly(pilePointOf(pileRef.current), trayPoint(last), last, { arc: 56 });
+    sfx.chip(0.48);
+    window.setTimeout(() => props.buzz(14), 480);
+  };
+
+  const betMin = () => {
+    if (betChips.length === 1 && betChips[0] === 10) { sfx.tap(); return; }
+    markLand(0);
+    setBetChips([10]);
+    flights.fly(trayPoint(10), pilePointOf(pileRef.current), 10);
+    sfx.chip(0.5);
+  };
+
+  const betMax = () => {
+    const target = Math.min(250, Math.floor(stacks[challenger] / 10) * 10);
+    if (target < 10) {
+      props.toast(`${names[challenger]} non ha abbastanza chips.`);
+      sfx.error(); props.buzz(70); return;
+    }
+    const chips = composeChips(target);
+    markLand(0);
+    setBetChips(chips);
+    chips.slice(0, 6).forEach((v, i) => {
+      flights.fly(trayPoint(v), pilePointOf(pileRef.current), v, { delay: i * 80, arc: 72 + i * 7 });
+    });
+    sfx.chipStack(Math.min(5, chips.length));
+  };
+
   const startRound = () => {
-    if (stacks[challenger] < bet) { props.toast(`${names[challenger]} non ha abbastanza chips.`); return; }
+    if (stacks[challenger] < bet) {
+      props.toast(`${names[challenger]} non ha abbastanza chips.`);
+      sfx.error(); props.buzz(70); return;
+    }
+    setSettleAnim(null);
+    [0, 0.18, 0.36, 0.54].forEach((dly) => sfx.card(dly));
     deckRef.current = newDeck();
     setHands([[draw(), draw()], [draw(), draw()]]);
     setStacks((s) => { const n: [number, number] = [...s]; n[challenger] -= bet; return n; });
@@ -1097,6 +1600,7 @@ function BlackjackDuo({ props }: { props: GameProps }) {
     const cards = [...hands[turn], draw()];
     const nh: [Card[], Card[]] = turn === 0 ? [cards, hands[1]] : [hands[0], cards];
     setHands(nh);
+    sfx.card();
     if (handValue(cards).total > 21) {
       setMsg(`Sballato! Passa il telefono.`);
       setTimeout(() => nextTurn(nh), 900);
@@ -1135,6 +1639,24 @@ function BlackjackDuo({ props }: { props: GameProps }) {
     setMsg(winner === null
       ? `PARI ${cv} a ${bv}: puntata restituita.`
       : `${names[winner]} vince ${cv} a ${bv}!`);
+    // Pagamento visivo: sfidante vince -> banco paga a destra poi verso il basso;
+    // banco vince -> pila verso il banco; pari -> pila torna verso il giocatore.
+    if (winner === challenger) {
+      setSettleAnim('win');
+      flights.flyMany(bankPoint(), pilePointOf(payPileRef.current), betChips, { dur: 620, arc: 54 });
+      flights.flyMany(pilePointOf(payPileRef.current), playerPoint(), betChips,
+        { dur: 620, arc: 64, delay: 680 });
+      sfx.coins(Math.min(14, 5 + Math.round(bet / 40)), 0.65);
+    } else if (winner === bank) {
+      setSettleAnim('lose');
+      flights.flyMany(pilePointOf(pileRef.current), bankPoint(), betChips, { dur: 700, arc: 60 });
+      sfx.chipStack(3);
+    } else {
+      setSettleAnim('push');
+      flights.flyMany(pilePointOf(pileRef.current), playerPoint(), betChips, { dur: 700, arc: 58 });
+      sfx.chip(0.55);
+    }
+    window.setTimeout(() => setSettleAnim(null), 1500);
     setStep('done');
     props.apply((d) => {
       d.stats.blackjack.played += 1;
@@ -1145,7 +1667,9 @@ function BlackjackDuo({ props }: { props: GameProps }) {
   };
 
   const nextRound = () => {
+    sfx.tap();
     setBank(challenger);
+    setSettleAnim(null);
     setStep('setup');
     setHands([[], []]);
     setWinner(null);
@@ -1155,6 +1679,7 @@ function BlackjackDuo({ props }: { props: GameProps }) {
 
   const resetAll = () => {
     setStacks([1000, 1000]); setScore([0, 0]); setBank(0);
+    setBetChips([50]); setSettleAnim(null);
     setStep('setup'); setHands([[], []]);
     setWinner(null); setConfirmEnd(false); setRevealed(false);
     setMsg('Sfida azzerata: 1.000 chips a testa.');
@@ -1204,7 +1729,17 @@ function BlackjackDuo({ props }: { props: GameProps }) {
         ))}
       </div>
 
-      <BjTable betAmount={bet} payAmount={bet * 2}>
+      <BjTable
+        betChips={betChips}
+        betAmount={bet}
+        payAmount={bet * 2}
+        onPileTap={step === 'setup' ? removeLastChip : undefined}
+        pileRef={(el) => { pileRef.current = el; }}
+        payPileRef={(el) => { payPileRef.current = el; }}
+        tableRef={(el) => { tableRef.current = el; }}
+        pileGone={settleAnim === 'lose'}
+        landMark={landMark}
+      >
         {(step === 'peek' || step === 'play') && (
           <>
             <HandGroup
@@ -1270,8 +1805,15 @@ function BlackjackDuo({ props }: { props: GameProps }) {
       <div className="sb-controls">
         {step === 'setup' && (
           <>
-            <BetAdjustRow bet={bet} setBet={setBet} min={10} max={250} />
-            <ChipRow value={bet} onChange={setBet} chips={[10, 25, 50, 100, 250]} />
+            <BetAdjustRow bet={bet} onMin={betMin} onMax={betMax} />
+            <ChipTray
+              chips={[10, 25, 50, 100, 250]}
+              onAdd={addChip}
+              registerRef={(v, el) => {
+                if (el) trayRefs.current.set(v, el);
+                else trayRefs.current.delete(v);
+              }}
+            />
             <div className="sb-action-row">
               <button type="button" className="sb-btn sb-btn-deal" onClick={startRound}>
                 DISTRIBUISCI · {fmt(bet)}
@@ -1290,7 +1832,7 @@ function BlackjackDuo({ props }: { props: GameProps }) {
               type="button"
               className={`sb-btn sb-btn-reveal ${revealed ? 'sb-btn-reveal-on' : ''}`}
               aria-pressed={revealed}
-              onClick={() => setRevealed((r) => !r)}
+              onClick={() => { setRevealed((r) => !r); sfx.card(); }}
             >
               {revealed ? 'NASCONDI CARTE' : 'MOSTRA CARTE'}
             </button>
@@ -1355,7 +1897,7 @@ function BlackjackDuo({ props }: { props: GameProps }) {
           <button
             type="button"
             className="sb-btn sb-btn-overlay"
-            onClick={() => { setRevealed(false); setStep('peek'); }}
+            onClick={() => { setRevealed(false); setStep('peek'); sfx.tap(); }}
           >
             SONO {names[turn].toUpperCase()}
           </button>
@@ -1376,6 +1918,7 @@ function BlackjackDuo({ props }: { props: GameProps }) {
           </button>
         </div>
       )}
+      <FlyLayer flyers={flights.flyers} layerRef={flights.layerRef} />
     </>
   );
 }

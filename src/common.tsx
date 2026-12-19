@@ -1,6 +1,7 @@
 import React from 'react';
 import type { GameKey, PlayerState } from './state';
 import { fmt } from './state';
+import { sfx } from './sound';
 
 export type Apply = (mutator: (draft: PlayerState) => void) => void;
 
@@ -32,7 +33,8 @@ export function placeBet(props: GameProps, amount: number): boolean {
   if (amount <= 0) return false;
   if (props.state.balance < amount) {
     props.toast('Coins insufficienti: ricarica in Soldi o preleva dalla cassaforte.');
-    props.buzz(80);
+    sfx.error();
+    props.buzz([80, 40, 80]);
     return false;
   }
   props.apply((d) => { d.balance -= amount; });
@@ -90,7 +92,7 @@ export function ChipRow({
           disabled={disabled}
           aria-pressed={value === c}
           className={`chip chip-${c} ${value === c ? 'chip-on' : ''}`}
-          onClick={() => onChange(c)}
+          onClick={() => { sfx.chip(); onChange(c); }}
         >
           <span>{c}</span>
         </button>

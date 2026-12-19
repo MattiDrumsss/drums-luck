@@ -2,8 +2,9 @@ import { useMemo, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Bulbs, CoinFace, Icon } from './art';
 import type { GameProps } from './common';
-import { ChipRow, placeBet, randInt, settle, shuffled, sleep } from './common';
+import { ChipRow, placeBet, settle, shuffled, sleep } from './common';
 import { fmt } from './state';
+import { sfx } from './sound';
 import './styles-keno-plinko-coin.css';
 
 /* ============================================================
@@ -28,7 +29,7 @@ function KpHeader({
           {title}
         </h2>
         <div className="kp-head-right">
-          <button type="button" className="kp-rules-btn" aria-label={`Regole ${title}`} onClick={onRules}>?</button>
+          <button type="button" className="kp-rules-btn" aria-label={`Regole ${title}`} onClick={() => { sfx.tap(); onRules(); }}>?</button>
           <span className="kp-balance" aria-label={`Saldo ${fmt(balance)} coins`}>
             <Icon name="coins" size={19} />
             <strong>{fmt(balance)}</strong>
@@ -49,7 +50,7 @@ function KpRules({
       <div className="kp-rules-panel" onClick={(e) => e.stopPropagation()}>
         <h3 className="kp-rules-title">★ {title} — REGOLE</h3>
         <div className="kp-rules-text">{children}</div>
-        <button type="button" className="kp-action kp-action-gold kp-rules-close" onClick={onClose}>HO CAPITO</button>
+        <button type="button" className="kp-action kp-action-gold kp-rules-close" onClick={() => { sfx.tap(); onClose(); }}>HO CAPITO</button>
       </div>
     </div>
   );
@@ -97,6 +98,13 @@ export function KenoGame(props: GameProps) {
 
   const toggle = (n: number) => {
     if (playing) return;
+    if (!picks.includes(n) && picks.length >= 10) {
+      sfx.error();
+      props.buzz(60);
+      return;
+    }
+    sfx.kenoPop(!picks.includes(n));
+    props.buzz(12);
     setDrawn([]);
     setPicks((p) => p.includes(n) ? p.filter((x) => x !== n)
       : p.length >= 10 ? p : [...p, n]);
@@ -104,12 +112,15 @@ export function KenoGame(props: GameProps) {
 
   const autoPick = () => {
     if (playing) return;
+    sfx.tap();
+    props.buzz([15, 30, 15]);
     setDrawn([]);
     setPicks(shuffled(Array.from({ length: 80 }, (_, i) => i + 1)).slice(0, 10).sort((a, b) => a - b));
   };
 
   const clear = () => {
     if (playing) return;
+    sfx.tap();
     setPicks([]);
     setDrawn([]);
     setMsg('Scegli da 1 a 10 numeri fortunati (o AUTO) e gioca!');
@@ -117,9 +128,10 @@ export function KenoGame(props: GameProps) {
 
   const play = async () => {
     if (playing) return;
-    if (picks.length === 0) { props.toast('Scegli almeno un numero.'); return; }
+    if (picks.length === 0) { props.toast('Scegli almeno un numero.'); sfx.error(); props.buzz(60); return; }
     if (!placeBet(props, bet)) return;
     skipRef.current = false;
+    sfx.chipStack(3);
     setPlaying(true);
     setDrawn([]);
     setMsg('Estrazione in corso…');
@@ -128,8 +140,8 @@ export function KenoGame(props: GameProps) {
     for (const n of pool) {
       soFar.push(n);
       setDrawn([...soFar]);
-      props.playTone(picks.includes(n) ? 1200 : 600, 0.07, 'sine');
-      if (picks.includes(n)) props.buzz(20);
+      sfx.kenoPop(picks.includes(n));
+      if (picks.includes(n)) props.buzz([25, 30, 25]);
       if (skipRef.current) break;
       await sleep(155);
     }
@@ -141,6 +153,9 @@ export function KenoGame(props: GameProps) {
     setMsg(payout > 0
       ? `${hits} indovinati su ${picks.length}: vinci ${fmt(payout)} coins (×${fmt(mult)})!`
       : `${hits} indovinati su ${picks.length}. Niente questa volta.`);
+    // Fanfara gia da celebrate (in settle) se payout > puntata: solo monete.
+    if (payout > bet) { sfx.coins(12); props.buzz([30, 40, 30, 40, 70]); }
+    else if (payout > 0) sfx.coins(5);
     setPlaying(false);
   };
 
@@ -224,7 +239,7 @@ export function KenoGame(props: GameProps) {
           AUTO
         </button>
         {playing ? (
-          <button type="button" className="kp-action kp-action-green kp-action-main" onClick={() => { skipRef.current = true; }}>
+          <button type="button" className="kp-action kp-action-green kp-action-main" onClick={() => { sfx.tap(); skipRef.current = true; }}>
             SALTA ≫
           </button>
         ) : (
@@ -297,6 +312,7 @@ export function PlinkoGame(props: GameProps) {
   const [rules, setRules] = useState(false);
   const [msg, setMsg] = useState('Lascia cadere la pallina tra i pioli!');
   const idRef = useRef(0);
+  const lastPegRef = useRef(0);
   const table = PLINKO_TABLES[rows][risk];
 
   const drop = (count: number) => {
@@ -307,6 +323,8 @@ export function PlinkoGame(props: GameProps) {
 
   const dropOne = () => {
     if (!placeBet(props, bet)) return;
+    sfx.tap();
+    props.buzz(15);
     const rowsAtDrop = rows;
     const betAtDrop = bet;
     const tableAtDrop = table;
@@ -326,7 +344,11 @@ export function PlinkoGame(props: GameProps) {
         const step = Math.min(b.step + 1, rowsAtDrop);
         return { ...b, step, done: step >= rowsAtDrop };
       }));
-      props.playTone(500 + randInt(0, 500), 0.04, 'sine');
+      const now = Date.now();
+      if (now - lastPegRef.current >= 60) {
+        lastPegRef.current = now;
+        sfx.plinkoPeg();
+      }
     }, stepMs);
     setTimeout(() => {
       clearInterval(timer);
@@ -334,6 +356,10 @@ export function PlinkoGame(props: GameProps) {
       const mult = tableAtDrop[slot];
       const payout = Math.round(betAtDrop * mult);
       setLastSlot(slot);
+      if (mult >= 1) {
+        sfx.plinkoLand();
+        props.buzz(payout > betAtDrop ? [30, 40, 30, 40, 70] : 25);
+      }
       settle(props, 'plinko', 'Plinko', betAtDrop, payout, `Casella ×${fmtMult(mult)}`);
       setMsg(payout > betAtDrop
         ? `Casella ×${fmtMult(mult)}: vinci ${fmt(payout)} coins!`
@@ -443,7 +469,7 @@ export function PlinkoGame(props: GameProps) {
               disabled={falling}
               aria-pressed={rows === r}
               className={`kp-seg kp-seg-num ${rows === r ? 'kp-seg-on' : ''}`}
-              onClick={() => { setRows(r); setLastSlot(null); }}
+              onClick={() => { sfx.tap(); setRows(r); setLastSlot(null); }}
             >
               {r}
             </button>
@@ -457,7 +483,7 @@ export function PlinkoGame(props: GameProps) {
               disabled={falling}
               aria-pressed={risk === r}
               className={`kp-seg ${risk === r ? 'kp-seg-on' : ''}`}
-              onClick={() => { setRisk(r); setLastSlot(null); }}
+              onClick={() => { sfx.tap(); setRisk(r); setLastSlot(null); }}
             >
               {r[0].toUpperCase() + r.slice(1)}
             </button>
@@ -508,12 +534,14 @@ export function CoinGame(props: GameProps) {
     setFlipping(true);
     setLandedWin(false);
     setMsg('La moneta vola…');
-    props.playTone(1500, 0.25, 'sine');
+    if (usePot) sfx.chipStack(4); else sfx.chip();
+    sfx.coinFlip();
     props.buzz([30, 40, 30]);
     const result: 'T' | 'C' = Math.random() < 0.5 ? 'T' : 'C';
     const extra = result === face ? 10 : 11; // mezzi giri: 5 giri pieni, atterra sulla faccia giusta
     setSpins((s) => s + extra);
     await sleep(1850);
+    sfx.coinLand();
     setFace(result);
     const won = result === side;
     const newPot = won ? stake * 2 : 0;
@@ -531,9 +559,11 @@ export function CoinGame(props: GameProps) {
     if (won) {
       props.apply((d) => { d.balance -= stake; }); // resta nel piatto, non sul saldo
       setMsg(`È uscito ${result === 'T' ? 'TESTA' : 'CROCE'}! Hai ${fmt(newPot)} in gioco: incassi o raddoppi?`);
-      props.playTone(1046, 0.3, 'triangle');
+      sfx.coins(8, 0.18);
+      props.buzz([30, 40, 30, 40, 70]);
     } else {
       setMsg(`È uscito ${result === 'T' ? 'TESTA' : 'CROCE'}. ${usePot ? 'Piatto perso, saldo intatto.' : 'Puntata persa.'}`);
+      props.buzz(50);
     }
     setLandedWin(won);
     setFlipping(false);
@@ -550,7 +580,8 @@ export function CoinGame(props: GameProps) {
     });
     props.celebrate(pot);
     setMsg(`Incassati ${fmt(pot)} coins sul saldo!`);
-    props.playTone(880, 0.2, 'triangle'); props.playTone(1320, 0.35, 'triangle', 0.12);
+    sfx.chaChing();
+    props.buzz([30, 40, 30, 40, 70]);
   };
 
   // Prima del lancio la moneta mostra il lato scelto (gira di 180° se cambia).
@@ -610,7 +641,7 @@ export function CoinGame(props: GameProps) {
             disabled={flipping}
             aria-pressed={side === s}
             className={`kp-side-btn ${side === s ? 'kp-side-on' : ''}`}
-            onClick={() => setSide(s)}
+            onClick={() => { sfx.tap(); props.buzz(10); setSide(s); }}
           >
             <span className="kp-mini-coin" aria-hidden="true">{s}</span>
             {s === 'T' ? 'TESTA' : 'CROCE'}

@@ -84,7 +84,9 @@ In alto nella card login c'è anche la riga **Online:** — deve dire
    **Environment Variables** devono esserci entrambe, su **Production**,
    tipo **Config** (non Sensitive):
    - `VITE_SUPABASE_URL` = il Project URL di Supabase
-     (Supabase → **Settings** → **API** → Project URL)
+     (Supabase → **Settings** → **API** → Project URL). Se per sbaglio
+     finisce con `/rest/v1` o un altro percorso, il sito lo rimuove da
+     solo e usa l'indirizzo base: gli account funzionano lo stesso.
    - `VITE_SUPABASE_ANON_KEY` = la chiave **publishable**
      (`sb_publishable_...`, Supabase → **Settings** → **API Keys**).
      **Mai** la chiave secret/service_role nel sito o su GitHub.
@@ -264,7 +266,8 @@ pubblica mostra solo nome giocatore e totale coins, nient'altro.
 2. **Settings** (in alto) → **Environment Variables** (a sinistra)
 3. Aggiungi la prima variabile:
    - **Key**: `VITE_SUPABASE_URL`
-   - **Value**: il Project URL copiato prima
+   - **Value**: il Project URL copiato prima (se finisce con `/rest/v1`,
+     il sito lo corregge da solo: non serve rifare la variabile)
    - **Environment**: lascia spuntato **Production** (se è spuntato solo
      Preview/Development, il sito vero non la vede!)
    - Clicca **Save**
@@ -369,8 +372,11 @@ Intanto controlla in quest'ordine (le cause più frequenti sono le prime):
    Se inizia con `sb_secret_…` è la chiave secret: sostituiscila subito,
    nel browser viene bloccata. URL e chiave devono essere **dello stesso
    progetto** Supabase.
-4. **URL sbagliato**: `VITE_SUPABASE_URL` deve essere solo il Project URL,
-   tipo `https://abcdefgh.supabase.co`, senza `/rest/v1` o altro dopo.
+4. **URL sbagliato**: `VITE_SUPABASE_URL` deve essere il Project URL del
+   tuo progetto, tipo `https://abcdefgh.supabase.co`. Se dopo c'è
+   `/rest/v1` o un altro percorso, il sito lo rimuove automaticamente e
+   gli account funzionano: è un errore solo se l'indirizzo non è di
+   Supabase o è di un altro progetto.
 5. **Site URL / Redirect URL**: Supabase → **Authentication → URL
    Configuration**: **Site URL** = il tuo link Vercel
    (es. `https://drums-luck.vercel.app`) e lo stesso link in
@@ -444,3 +450,24 @@ schermata Home, chiudila e riaprila: carica sempre l'ultima versione.
 6. Telefono: Safari/Chrome → **Aggiungi a schermata Home** → icona logo, tutto schermo
 
 Buon divertimento, e che la moneta cada sempre dalla parte giusta. 🪙
+
+---
+
+## Aggiornamento cassaforte, suoni e fiches (19 dicembre 2026)
+
+- **Cassaforte**: impaginazione centrata (porta aperta tutta dentro la
+  card) e animazione completa: maniglione che gira, spie verdi in
+  sequenza, chiavistelli, sfiato, porta che si spalanca con luce
+  dorata; al riclic animazione inversa e blocco. Si apre solo
+  toccando la porta.
+- **Suoni**: nuovo motore audio sintetizzato (niente file): leva e
+  rulli slot realistici, fiches in ceramica, carte, pallina roulette,
+  dadi sotto campana, pioli Plinko, moneta Testa o Croce, caveau
+  metallico, fanfare a livelli. Rispetta i toggle suoni/vibrazione.
+- **Blackjack**: le fiches si **aggiungono** alla puntata (es.
+  50+10+25=85) e volano sulla pila a lato del tavolo; tocca la pila
+  per togliere l'ultima. Vale anche in 1v1.
+- Per aggiornare il sito già online: sostituisci i file del pacchetto
+  `drums-luck-aggiornamento-cassaforte-suoni-fiches.zip` nel repo
+  GitHub (stesse cartelle) e conferma il commit: Vercel ripubblica da
+  solo. Saldo, account e progressi restano.
